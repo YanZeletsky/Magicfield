@@ -1106,7 +1106,9 @@ onTap(musicPlayBtn,e=>{e.stopPropagation();if(!musicAudio||!musicAudio.src)retur
 // --- WebGL ---
 const glCanvas=document.getElementById('glCanvas'),c2dCanvas=document.getElementById('c2dCanvas');let useWebGL=true,gl=null,ctx2d=null,isWebGL2=false;
 try{gl=glCanvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true});if(gl){isWebGL2=true;}else{gl=glCanvas.getContext('webgl',{alpha:false,antialias:false,preserveDrawingBuffer:true})||glCanvas.getContext('webgl',{alpha:false,antialias:false})||glCanvas.getContext('experimental-webgl',{alpha:false});}}catch(e){gl=null;}
-if(gl&&isWebGL2){try{gl.getExtension('EXT_color_buffer_float');}catch(e){}}
+let floatTargetsSupported=false;
+function probeFloatTargets(){try{return !!(gl&&isWebGL2&&gl.getExtension('EXT_color_buffer_float'));}catch(e){return false;}}
+floatTargetsSupported=probeFloatTargets();
 if(!gl){useWebGL=false;glCanvas.classList.add('hidden');c2dCanvas.classList.remove('hidden');ctx2d=c2dCanvas.getContext('2d');}else{c2dCanvas.classList.add('hidden');}
 const vertSrc=`precision highp float;attribute vec2 a_position;attribute float a_hue;uniform vec2 u_resolution;uniform float u_rotation;uniform float u_scale;uniform vec2 u_offset;uniform float u_pointScale;uniform float u_sphereMode;varying float v_hue;void main(){vec2 pos=a_position+u_offset;vec2 center=u_resolution*.5;pos=center+(pos-center)*u_scale;float c=cos(u_rotation),s=sin(u_rotation);pos=center+vec2(c*(pos.x-center.x)-s*(pos.y-center.y),s*(pos.x-center.x)+c*(pos.y-center.y));vec2 clip=(pos/u_resolution)*2.0-1.0;clip.y=-clip.y;gl_Position=vec4(clip,0,1);float basePt=2.5*u_pointScale;if(u_sphereMode>.5){float dfc=length(a_position-center)/length(center);basePt*=(1.4-dfc*.9);}gl_PointSize=basePt;v_hue=a_hue;}`;
 const fragSrc=`precision highp float;varying float v_hue;uniform float u_stopH[9];uniform float u_stopS[9];uniform float u_stopV[9];uniform float u_alpha;uniform vec3 u_colorMask;vec3 hsv2rgb(float h,float s,float v){h=mod(h,360.0);float c=v*s;float x=c*(1.0-abs(mod(h/60.0,2.0)-1.0));float m=v-c;vec3 rgb;if(h<60.0)rgb=vec3(c,x,0);else if(h<120.0)rgb=vec3(x,c,0);else if(h<180.0)rgb=vec3(0,c,x);else if(h<240.0)rgb=vec3(0,x,c);else if(h<300.0)rgb=vec3(x,0,c);else rgb=vec3(c,0,x);return rgb+m;}vec3 getPaletteColor(float t){float idx=t*8.0;int lo=int(floor(idx));int hi=lo+1;if(hi>8)hi=8;if(lo<0)lo=0;float frac=idx-float(lo);float h1,s1,v1,h2,s2,v2;for(int i=0;i<9;i++){if(i==lo){h1=u_stopH[i];s1=u_stopS[i];v1=u_stopV[i];}if(i==hi){h2=u_stopH[i];s2=u_stopS[i];v2=u_stopV[i];}}float diff=h2-h1;if(diff>180.0)h1+=360.0;else if(diff<-180.0)h2+=360.0;return hsv2rgb(mix(h1,h2,frac),mix(s1,s2,frac),mix(v1,v2,frac));}void main(){vec2 pc=gl_PointCoord*2.0-1.0;float d=dot(pc,pc);float alpha=exp(-d*2.5)*1.60*u_alpha;if(alpha<0.01)discard;vec3 color=getPaletteColor(v_hue)*u_colorMask;gl_FragColor=vec4(color*alpha,alpha);}`;
@@ -1126,6 +1128,7 @@ if(gl){
     glCanvas.addEventListener('webglcontextrestored',function(){
         // All GPU resources from the previous context are invalid.
         gpuSimProg=gpuRenderProg=gpuTexA=gpuTexB=gpuFboA=gpuFboB=gpuHome=gpuHueTex=gpuVAO=gpuQuad=null;gpuStateN=-1;
+        floatTargetsSupported=probeFloatTargets();gpuSupported=floatTargetsSupported;hdrFailedSize='';
         hdrTex=hdrFbo=toneProg=toneQuadBuf=null;hdrW=hdrH=0;
         if(initGPU()){
             useWebGL=true;contextLost=false;c2dCanvas.classList.add('hidden');
@@ -1161,7 +1164,7 @@ function sceneInputPoint(x,y){
 function resizeCanvas(){const size=sceneViewportSize();const nw=size.width,nh=size.height;if(nw<=0||nh<=0)return;if(nw===W&&nh===H)return;W=nw;H=nh;
     if(useWebGL){if(glCanvas.width!==W||glCanvas.height!==H){glCanvas.width=W;glCanvas.height=H;}glCanvas.style.width='';glCanvas.style.height='';if(gl)gl.viewport(0,0,W,H);}
     else{if(c2dCanvas.width!==W||c2dCanvas.height!==H){c2dCanvas.width=W;c2dCanvas.height=H;}c2dCanvas.style.width='';c2dCanvas.style.height='';if(ctx2d)ctx2d.setTransform(1,0,0,1,0,0);}}
-function init(){const _savedMode=typeof currentMode!=='undefined'?currentMode:null;const _savedScene=typeof currentScene!=='undefined'?currentScene:null;const _savedDim=typeof dimension!=='undefined'?dimension:null;applyProfile();W=0;H=0;resizeCanvas();const _gpuMode=(typeof engineMode!=='undefined'&&engineMode==='gpu')&&(typeof GPU_SPEC!=='undefined')&&!!GPU_SPEC[currentMode];const _memCap=(currentProfile==='mobile')?400000:(currentProfile==='tablet'?800000:2000000);
+function init(){const _savedMode=typeof currentMode!=='undefined'?currentMode:null;const _savedScene=typeof currentScene!=='undefined'?currentScene:null;const _savedDim=typeof dimension!=='undefined'?dimension:null;applyProfile();W=0;H=0;resizeCanvas();if(typeof gpuStateN!=='undefined')gpuStateN=-1;const _gpuMode=useWebGL&&(typeof gpuSupported!=='undefined'&&gpuSupported)&&(typeof engineMode!=='undefined'&&engineMode==='gpu')&&(typeof GPU_SPEC!=='undefined')&&!!GPU_SPEC[currentMode];const _memCap=(currentProfile==='mobile')?400000:(currentProfile==='tablet'?800000:2000000);
     const _effDesired=desiredParticles>0?Math.min(_gpuMode?desiredParticles:Math.min(desiredParticles,150000),_memCap):0;GAP=_effDesired>0?Math.max(1,Math.sqrt(W*H/_effDesired)):userGap*deviceProfiles[currentProfile].gapMult;COLS=Math.ceil(W/GAP);ROWS=Math.ceil(H/GAP);TOTAL=COLS*ROWS;gapPointScale=Math.max(0.4,Math.min(2.8,(GAP*1.15)/2.5));homeX=new Float32Array(TOTAL);homeY=new Float32Array(TOTAL);posX=new Float32Array(TOTAL);posY=new Float32Array(TOTAL);velX=new Float32Array(TOTAL);velY=new Float32Array(TOTAL);hue=new Float32Array(TOTAL);glPositions=new Float32Array(TOTAL*2);sTheta=new Float32Array(TOTAL);sPhi=new Float32Array(TOTAL);const cc=(COLS-1)/2,cr=(ROWS-1)/2,md=Math.sqrt(cc*cc+cr*cr);for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){const i=r*COLS+c;homeX[i]=c*GAP;homeY[i]=r*GAP;posX[i]=homeX[i];posY[i]=homeY[i];const dx=c-cc,dy=r-cr,dist=Math.sqrt(dx*dx+dy*dy);const proj=md>0?(dx*.7071+dy*.7071)/md:0,dr=md>0?dist/md:0;hue[i]=1/(1+Math.exp(-(2+dr*4)*proj));sTheta[i]=Math.PI*(r/(ROWS-1));sPhi[i]=2*Math.PI*c/COLS;}if(useWebGL&&gl){gl.bindBuffer(gl.ARRAY_BUFFER,hueBuffer);gl.bufferData(gl.ARRAY_BUFFER,hue,gl.STATIC_DRAW);}colorCache=new Uint8Array(TOTAL*3);sDTheta=new Float32Array(TOTAL);sDPhi=new Float32Array(TOTAL);trailLayerBuf=new Float32Array(TOTAL*2);if(_savedMode)currentMode=_savedMode;if(_savedScene)currentScene=_savedScene;if(_savedDim!==null)dimension=_savedDim;}
 
 // Three.js 3D scene → scene3d.js
@@ -1645,14 +1648,15 @@ function computeReactive(dt){
   }
 }
 let hdrTex=null,hdrFbo=null,hdrW=0,hdrH=0,toneProg=null,toneQuadBuf=null,uToneHDR=null,uToneAces=null,aToneP=null,uToneEffect=null,uToneTexel=null;
+let hdrFailedSize='';
 const TONE_EFFECT={hdr:0,neon:1,duotone:2,vignette:3,chrome:4,soft:5,bloom:6};
 const TONE_POST={hdr:1,neon:1,duotone:1,vignette:1,chrome:1,soft:1,bloom:1};
 function densityExposure(pw){const base=Math.ceil(W/3)*Math.ceil(H/3);return Math.min(1,Math.pow(base/Math.max(1,TOTAL),pw));}
 function ensureHDR(){
-  if(!isWebGL2||!gl)return false;
+  if(!isWebGL2||!floatTargetsSupported||!gl||hdrFailedSize===W+'x'+H)return false;
   if(!toneProg){
     const tvs='attribute vec2 a_pos;varying vec2 vUV;void main(){vUV=a_pos*0.5+0.5;gl_Position=vec4(a_pos,0.0,1.0);}';
-    const tfs='precision highp float;varying vec2 vUV;uniform sampler2D uHDR;uniform float uAces;uniform int uEffect;uniform vec2 uTexel;'
+    const tfs='precision highp float;precision highp int;varying vec2 vUV;uniform highp sampler2D uHDR;uniform float uAces;uniform int uEffect;uniform vec2 uTexel;'
 +'vec3 aces(vec3 x){x*=uAces;float a=2.51,b=0.03,c=2.43,d=0.59,e=0.14;return clamp((x*(a*x+b))/(x*(c*x+d)+e),0.0,1.0);}'
 +'float luma(vec3 c){return dot(c,vec3(0.299,0.587,0.114));}'
 +'vec3 sat(vec3 c,float s){return mix(vec3(luma(c)),c,s);}'
@@ -1676,8 +1680,11 @@ function ensureHDR(){
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,W,H,0,gl.RGBA,gl.HALF_FLOAT,null);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-    hdrFbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,hdrFbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,hdrTex,0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,null);hdrW=W;hdrH=H;
+    hdrFbo=gl.createFramebuffer();if(!hdrTex||!hdrFbo){if(hdrFbo)gl.deleteFramebuffer(hdrFbo);if(hdrTex)gl.deleteTexture(hdrTex);hdrFbo=hdrTex=null;hdrW=hdrH=0;hdrFailedSize=W+'x'+H;return false;}gl.bindFramebuffer(gl.FRAMEBUFFER,hdrFbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,hdrTex,0);
+    const complete=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    if(!complete){gl.deleteFramebuffer(hdrFbo);gl.deleteTexture(hdrTex);hdrFbo=hdrTex=null;hdrW=hdrH=0;hdrFailedSize=W+'x'+H;return false;}
+    hdrW=W;hdrH=H;
   }
   return true;
 }
@@ -1693,8 +1700,12 @@ function renderGL(){
 const _gpu=gpuActive();
 if(!_gpu)for(let i=0;i<TOTAL;i++){glPositions[i*2]=posX[i];glPositions[i*2+1]=posY[i];}
 toneExposureMul=(toneMode==='add')?1:densityExposure(toneDensityPower);
+// At very high mobile density the minimum rasterized point size causes excess overlap.
+// Keep the familiar look at normal densities; gently compensate only above 2x the base grid.
+if(toneMode==='add'&&document.body.classList.contains('sf-mobile-device')){const base=Math.ceil(W/3)*Math.ceil(H/3);toneExposureMul=Math.min(1,Math.pow(2*base/Math.max(1,TOTAL),0.18));}
 const hdr=(!!TONE_POST[toneMode])&&ensureHDR();
 if(hdr){gl.bindFramebuffer(gl.FRAMEBUFFER,hdrFbo);gl.viewport(0,0,W,H);}else{gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);}
+if(document.body.classList.contains('sf-mobile-device')){gl.disable(gl.SCISSOR_TEST);gl.colorMask(true,true,true,true);gl.blendEquation(gl.FUNC_ADD);}
 if(_trailClear){gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);_trailClear=false;}
 if(trailMode&&!_gpu){
 // 🌿 dim-quad — предыдущий кадр угасает, оставляя световой след
@@ -2430,11 +2441,11 @@ window.sfTrack = function(goal, params){
     var as=document.getElementById('toneAcesSlider');
     if(as)as.addEventListener('input',function(e){e.stopPropagation();toneAces=+this.value/100;});
     // пост-тона требуют WebGL2 — если недоступен, прячем их
-    if(!isWebGL2){
+    if(!floatTargetsSupported){
         ['hdr','bloom','neon','duotone','vignette','chrome','soft'].forEach(function(v){var e=document.querySelector('#toneSegSet .sub-btn[data-v="'+v+'"]');if(e)e.style.display='none';});
     }
     var saved=null;try{saved=localStorage.getItem('sf_tone');}catch(e){}
-    if(saved==='exp'||(saved&&TONE_POST[saved]&&isWebGL2))setTone(saved,false); else setTone('add',false);
+    if(saved==='exp'||(saved&&TONE_POST[saved]&&floatTargetsSupported))setTone(saved,false); else setTone('add',false);
 })();
 
 // ═══════════════════════════════════════════════════════════════
@@ -2442,38 +2453,55 @@ window.sfTrack = function(goal, params){
 // CPU остаётся дефолтом и фолбэком. var — чтобы не ловить TDZ при первом render().
 // ═══════════════════════════════════════════════════════════════
 var engineMode='cpu';
-var gpuSupported=isWebGL2;
+var gpuSupported=floatTargetsSupported;
 var gpuSimProg=null,gpuRenderProg=null,gpuTexA=null,gpuTexB=null,gpuFboA=null,gpuFboB=null,gpuHome=null,gpuHueTex=null,gpuVAO=null,gpuQuad=null,gpuStateN=-1,gpuTW=0,gpuTH=0;
 
 function gpuBuildProgs(){
-    if(gpuSimProg)return true;
+    if(gpuSimProg&&gpuRenderProg)return true;
+    if(gpuSimProg)gl.deleteProgram(gpuSimProg);if(gpuRenderProg)gl.deleteProgram(gpuRenderProg);gpuSimProg=gpuRenderProg=null;
     var quadVS='#version 300 es\nin vec2 a_pos;void main(){gl_Position=vec4(a_pos,0.0,1.0);}';
-    var simFS='#version 300 es\nprecision highp float;\n'+'uniform sampler2D uState,uHome;uniform vec3 uPts[8];uniform int uNumPts;uniform float uActive,uTime,uDt,uP0,uP1,uSpin,uReactiveMul,uShape,uShock,uOrganic,uReturnT,uGap;uniform int uMode,uTexW,uCols,uRows;uniform vec2 uRes;out vec4 o;\n'+'vec2 shapeHome(int id){float R=min(uRes.x,uRes.y)*0.36;float cx=uRes.x*0.5,cy=uRes.y*0.5;float rotA=uTime*0.0003*uSpin;float ct=cos(0.35),st=sin(0.35);float persp=800.0;float sx=0.0,sy=0.0,sz=0.0;int C=uCols,Rw=uRows;if(uShape<1.5){int r=id/C;int c=id-r*C;float theta=3.14159265*(float(r)/float(Rw-1));float phi=6.2831853*float(c)/float(C);sx=R*sin(theta)*cos(phi+rotA);sy=R*sin(theta)*sin(phi+rotA);sz=R*cos(theta);}else if(uShape<2.5){int face=id-(id/6)*6;int fi=id/6;int cols=int(ceil(sqrt(float(C*Rw)/6.0)));int rows=cols;float u=float(fi-(fi/cols)*cols)/float(cols-1)*2.0-1.0;float v=float((fi/cols)-((fi/cols)/rows)*rows)/float(rows-1)*2.0-1.0;float s=R*0.7;if(face==0){sx=s;sy=u*s;sz=v*s;}else if(face==1){sx=-s;sy=u*s;sz=v*s;}else if(face==2){sx=u*s;sy=s;sz=v*s;}else if(face==3){sx=u*s;sy=-s;sz=v*s;}else if(face==4){sx=u*s;sy=v*s;sz=s;}else{sx=u*s;sy=v*s;sz=-s;}float ca=cos(rotA),sa=sin(rotA);float sxr=sx*ca-sz*sa,szr=sx*sa+sz*ca;sx=sxr;sz=szr;}else if(uShape<3.5){int face=id-(id/4)*4;int fi=id/4;int cols=int(ceil(sqrt(float(C*Rw)/4.0)));int rows=cols;float u=float(fi-(fi/cols)*cols)/float(cols>1?cols-1:1);float v=float((fi/cols)-((fi/cols)/rows)*rows)/float(rows>1?rows-1:1);if(u+v>1.0){u=1.0-u;v=1.0-v;}float w=1.0-u-v;float s=R*0.85;float h=s*1.633;vec3 A,B,Cc;vec3 q0=vec3(0.0,h*0.75,0.0),q1=vec3(-s,-h*0.25,-s*0.577),q2=vec3(s,-h*0.25,-s*0.577),q3=vec3(0.0,-h*0.25,s*1.155);if(face==0){A=q0;B=q1;Cc=q2;}else if(face==1){A=q0;B=q2;Cc=q3;}else if(face==2){A=q0;B=q3;Cc=q1;}else{A=q1;B=q3;Cc=q2;}sx=A.x*w+B.x*u+Cc.x*v;sy=A.y*w+B.y*u+Cc.y*v;sz=A.z*w+B.z*u+Cc.z*v;float ca=cos(rotA),sa=sin(rotA);float sxr=sx*ca-sz*sa,szr=sx*sa+sz*ca;sx=sxr;sz=szr;}else{float bigR=R*0.65,smallR=R*0.3;int r=id/C;int c=id-r*C;float u2=6.2831853*float(c)/float(C>1?C-1:1);float v2=6.2831853*float(r)/float(Rw>1?Rw-1:1);sx=(bigR+smallR*cos(v2+rotA*0.3))*cos(u2+rotA);sy=(bigR+smallR*cos(v2+rotA*0.3))*sin(u2+rotA);sz=smallR*sin(v2+rotA*0.3);}float sy2=sy*ct-sz*st,sz2=sy*st+sz*ct;float sc=persp/(persp+sz2);return vec2(cx+sx*sc,cy+sy2*sc);}\n'+'void main(){ivec2 tc=ivec2(gl_FragCoord.xy);vec4 s=texelFetch(uState,tc,0);vec2 pos=s.xy,vel=s.zw;int _id=tc.y*uTexW+tc.x;vec2 home=(uShape>0.5)?shapeHome(_id):texelFetch(uHome,tc,0).xy;\n'+'if(uActive>0.5){vec2 F=vec2(0.0);for(int p=0;p<8;p++){if(p>=uNumPts)break;vec2 d=uPts[p].xy-pos;float dist=length(d);if(dist<0.2)continue;float st=uPts[p].z;vec2 n=d/dist;float nx=n.x,ny=n.y;float angle=atan(d.y,d.x);\n'+' if(uMode==0){ if(dist<4.0){F+=n*25.0*st*uP0;}else{float a=180.0/(dist+2.0)*st*uP0;F+=vec2(nx*a+(-ny)*a*uP1,ny*a+nx*a*uP1);} }\n'+' else if(uMode==1){ if(dist>=0.5){float gr=uP0,br=uP1;float pulse=sin(uTime*0.002*gr+dist*0.1)*0.5+0.5;float f=6.0/(dist*0.15+0.5)*(0.6+pulse*0.4)*st*gr;F+=vec2(cos(angle)*f,sin(angle)*f);float bf=sin(angle*3.0*br+uTime*0.001)*3.0*br/(dist*0.1+0.5)*st;F+=vec2(cos(angle+1.5707963)*bf,sin(angle+1.5707963)*bf);} }\n'+' else if(uMode==2){ if(dist>=0.5){float f=15.0*uP1*sin(dist*0.3*uP0)/(dist*0.1+1.0)*st;F+=vec2(cos(angle)*f,sin(angle)*f);} }\n'+' else if(uMode==3){ if(dist>=0.5){float sa=log(dist+1.0)*1.618*2.4*uP0;float f=8.0*uP1/(dist*0.3+0.5)*st;F+=vec2(cos(angle+sa)*f,sin(angle+sa)*f);F+=vec2(cos(angle+1.5707963)*f*0.6,sin(angle+1.5707963)*f*0.6);} }\n'+' else if(uMode==4){ if(dist>=0.5){float coh=5.0*uP0/(dist*0.2+0.5);float sep=dist<20.0?-15.0*uP1/(dist*dist*0.05+0.5):0.0;float ali=sin(uTime*0.001+angle*2.0)*3.0;float f=(coh+sep+ali)*st;F+=vec2(cos(angle)*f,sin(angle)*f);} }\n'+' else if(uMode==5){ if(dist>=0.5){float nsv=sin(pos.x*0.1*uP1+uTime*0.01)*cos(pos.y*0.13*uP1+uTime*0.008);float f=(8.0+nsv*6.0)*uP0/(dist*0.1+0.5)*st;F+=vec2(nx*f,ny*f);F+=vec2(-ny*nsv*3.0*st*uP0,nx*nsv*3.0*st*uP0);} }\n'+' else if(uMode==6){ if(dist>=0.5){float lx=pos.x*0.02-10.0;float ly=pos.y*0.02-10.0;float dxl=10.0*(ly-lx);float dyl=lx*(28.0-(mod(uTime*0.001*uP0,60.0)+20.0))-ly;float len=sqrt(dxl*dxl+dyl*dyl)+0.01;float f=4.0*uP1/(dist*0.1+0.5)*st;F+=vec2(dxl/len*f,dyl/len*f);} }\n'+' else if(uMode==7){ if(dist>=0.5){float cellSz=10.0/uP0;float stt=mod(floor(pos.x/cellSz)+floor(pos.y/cellSz)+floor(uTime*0.01*uP1),3.0);float f=(stt<0.5?5.0:(stt<1.5?-3.0:sin(dist*0.2)*4.0))/(dist*0.1+0.5)*st;F+=vec2(nx*f,ny*f);} }\n'+' else if(uMode==8){ if(dist>=1.0){float sg=(mod(float(p),2.0)<0.5)?1.0:-1.0;float f=sg*80.0*uP0/(dist*dist+4.0)*st;F+=vec2(nx*f,ny*f);float cr2=sin(angle*4.0+dist*0.1)*3.0*uP1/(dist*0.1+0.5)*st;F+=vec2(-ny*cr2,nx*cr2);} }\n'+' else if(uMode==9){ if(dist>=0.5){float w=sin(dist*0.15-uTime*0.008*uP0)*st;float f=w*10.0/(dist*0.08+0.4);F+=vec2(nx*f,ny*f);F+=vec2(-ny*2.0*uP1/(dist*0.1+0.5)*st,nx*2.0*uP1/(dist*0.1+0.5)*st);} }\n'+' else if(uMode==10){ if(dist>=0.5){float br=sin(uTime*0.002*uP0)*0.5+0.5;float f=br*10.0*uP1/(dist*0.1+0.5)*st;F+=vec2(nx*f,ny*f);} }\n'+' else if(uMode==11){ if(dist>=0.5){float f=14.0*st/(dist*0.15+0.5);F+=vec2(nx*f,ny*f);float sf=8.0*st/(dist*0.2+0.6)*uSpin;F+=vec2(-ny*sf,nx*sf);} }\n'+'}\n'+'  if(uShock>0.001){vec2 fc=pos-uRes*0.5;float dc=length(fc)+1.0;F+=fc/dc*uShock*14.0;}\n'+'  vel=(vel+F*uReactiveMul*uDt)*0.92; float sp=length(vel); if(sp>25.0) vel=vel/sp*25.0; pos+=vel*uDt;\n'+'} else { if(uOrganic>1.5){vel*=0.85;pos+=vel*uDt;}else if(uOrganic>0.5){float h=fract(sin(float(_id)*12.9898)*43758.5453);vec2 dH=home-pos;float d=length(dH);float rate=0.6+0.8*h;vec2 cc=pos-uRes*0.5;float rc=length(cc)/(0.5*min(uRes.x,uRes.y));float wave=clamp((uReturnT-rc*0.8)*1.5,0.0,1.0);float side=(h-0.5)*2.0;float curl=min(1.0,d/80.0)*side*0.6;vec2 Fr=dH*0.04*rate*wave+vec2(-dH.y,dH.x)*0.04*curl*wave;vel=(vel+Fr*uDt)*0.74;pos+=vel*uDt;if(d<0.3&&length(vel)<0.05){pos=home;vel=vec2(0.0);}}else{vec2 dH=home-pos; float distH=length(dH); if(distH<0.15){pos=home;vel=vec2(0.0);} else { float lf=0.04*uDt; pos+=dH*lf; vel=dH*lf; }} }\n'+'o=vec4(pos,vel);}';
+    var simFS='#version 300 es\nprecision highp float;\nprecision highp int;\n'+'uniform highp sampler2D uState,uHome;uniform vec3 uPts[8];uniform int uNumPts;uniform float uActive,uTime,uDt,uP0,uP1,uSpin,uReactiveMul,uShape,uShock,uOrganic,uReturnT,uGap;uniform int uMode,uTexW,uCols,uRows,uTotal;uniform vec2 uRes;out vec4 o;\n'+'vec2 shapeHome(int id){float R=min(uRes.x,uRes.y)*0.36;float cx=uRes.x*0.5,cy=uRes.y*0.5;float rotA=uTime*0.0003*uSpin;float ct=cos(0.35),st=sin(0.35);float persp=800.0;float sx=0.0,sy=0.0,sz=0.0;int C=uCols,Rw=uRows;if(uShape<1.5){int r=id/C;int c=id-r*C;float theta=3.14159265*(float(r)/float(Rw-1));float phi=6.2831853*float(c)/float(C);sx=R*sin(theta)*cos(phi+rotA);sy=R*sin(theta)*sin(phi+rotA);sz=R*cos(theta);}else if(uShape<2.5){int face=id-(id/6)*6;int fi=id/6;int cols=int(ceil(sqrt(float(C*Rw)/6.0)));int rows=cols;float u=float(fi-(fi/cols)*cols)/float(cols-1)*2.0-1.0;float v=float((fi/cols)-((fi/cols)/rows)*rows)/float(rows-1)*2.0-1.0;float s=R*0.7;if(face==0){sx=s;sy=u*s;sz=v*s;}else if(face==1){sx=-s;sy=u*s;sz=v*s;}else if(face==2){sx=u*s;sy=s;sz=v*s;}else if(face==3){sx=u*s;sy=-s;sz=v*s;}else if(face==4){sx=u*s;sy=v*s;sz=s;}else{sx=u*s;sy=v*s;sz=-s;}float ca=cos(rotA),sa=sin(rotA);float sxr=sx*ca-sz*sa,szr=sx*sa+sz*ca;sx=sxr;sz=szr;}else if(uShape<3.5){int face=id-(id/4)*4;int fi=id/4;int cols=int(ceil(sqrt(float(C*Rw)/4.0)));int rows=cols;float u=float(fi-(fi/cols)*cols)/float(cols>1?cols-1:1);float v=float((fi/cols)-((fi/cols)/rows)*rows)/float(rows>1?rows-1:1);if(u+v>1.0){u=1.0-u;v=1.0-v;}float w=1.0-u-v;float s=R*0.85;float h=s*1.633;vec3 A,B,Cc;vec3 q0=vec3(0.0,h*0.75,0.0),q1=vec3(-s,-h*0.25,-s*0.577),q2=vec3(s,-h*0.25,-s*0.577),q3=vec3(0.0,-h*0.25,s*1.155);if(face==0){A=q0;B=q1;Cc=q2;}else if(face==1){A=q0;B=q2;Cc=q3;}else if(face==2){A=q0;B=q3;Cc=q1;}else{A=q1;B=q3;Cc=q2;}sx=A.x*w+B.x*u+Cc.x*v;sy=A.y*w+B.y*u+Cc.y*v;sz=A.z*w+B.z*u+Cc.z*v;float ca=cos(rotA),sa=sin(rotA);float sxr=sx*ca-sz*sa,szr=sx*sa+sz*ca;sx=sxr;sz=szr;}else{float bigR=R*0.65,smallR=R*0.3;int r=id/C;int c=id-r*C;float u2=6.2831853*float(c)/float(C>1?C-1:1);float v2=6.2831853*float(r)/float(Rw>1?Rw-1:1);sx=(bigR+smallR*cos(v2+rotA*0.3))*cos(u2+rotA);sy=(bigR+smallR*cos(v2+rotA*0.3))*sin(u2+rotA);sz=smallR*sin(v2+rotA*0.3);}float sy2=sy*ct-sz*st,sz2=sy*st+sz*ct;float sc=persp/(persp+sz2);return vec2(cx+sx*sc,cy+sy2*sc);}\n'+'void main(){ivec2 tc=ivec2(gl_FragCoord.xy);vec4 s=texelFetch(uState,tc,0);vec2 pos=s.xy,vel=s.zw;int _id=tc.y*uTexW+tc.x;if(_id>=uTotal){o=vec4(-99999.0,-99999.0,0.0,0.0);return;}vec2 home=(uShape>0.5)?shapeHome(_id):texelFetch(uHome,tc,0).xy;\n'+'if(uActive>0.5){vec2 F=vec2(0.0);for(int p=0;p<8;p++){if(p>=uNumPts)break;vec2 d=uPts[p].xy-pos;float dist=length(d);if(dist<0.2)continue;float st=uPts[p].z;vec2 n=d/dist;float nx=n.x,ny=n.y;float angle=atan(d.y,d.x);\n'+' if(uMode==0){ if(dist<4.0){F+=n*25.0*st*uP0;}else{float a=180.0/(dist+2.0)*st*uP0;F+=vec2(nx*a+(-ny)*a*uP1,ny*a+nx*a*uP1);} }\n'+' else if(uMode==1){ if(dist>=0.5){float gr=uP0,br=uP1;float pulse=sin(uTime*0.002*gr+dist*0.1)*0.5+0.5;float f=6.0/(dist*0.15+0.5)*(0.6+pulse*0.4)*st*gr;F+=vec2(cos(angle)*f,sin(angle)*f);float bf=sin(angle*3.0*br+uTime*0.001)*3.0*br/(dist*0.1+0.5)*st;F+=vec2(cos(angle+1.5707963)*bf,sin(angle+1.5707963)*bf);} }\n'+' else if(uMode==2){ if(dist>=0.5){float f=15.0*uP1*sin(dist*0.3*uP0)/(dist*0.1+1.0)*st;F+=vec2(cos(angle)*f,sin(angle)*f);} }\n'+' else if(uMode==3){ if(dist>=0.5){float sa=log(dist+1.0)*1.618*2.4*uP0;float f=8.0*uP1/(dist*0.3+0.5)*st;F+=vec2(cos(angle+sa)*f,sin(angle+sa)*f);F+=vec2(cos(angle+1.5707963)*f*0.6,sin(angle+1.5707963)*f*0.6);} }\n'+' else if(uMode==4){ if(dist>=0.5){float coh=5.0*uP0/(dist*0.2+0.5);float sep=dist<20.0?-15.0*uP1/(dist*dist*0.05+0.5):0.0;float ali=sin(uTime*0.001+angle*2.0)*3.0;float f=(coh+sep+ali)*st;F+=vec2(cos(angle)*f,sin(angle)*f);} }\n'+' else if(uMode==5){ if(dist>=0.5){float nsv=sin(pos.x*0.1*uP1+uTime*0.01)*cos(pos.y*0.13*uP1+uTime*0.008);float f=(8.0+nsv*6.0)*uP0/(dist*0.1+0.5)*st;F+=vec2(nx*f,ny*f);F+=vec2(-ny*nsv*3.0*st*uP0,nx*nsv*3.0*st*uP0);} }\n'+' else if(uMode==6){ if(dist>=0.5){float lx=pos.x*0.02-10.0;float ly=pos.y*0.02-10.0;float dxl=10.0*(ly-lx);float dyl=lx*(28.0-(mod(uTime*0.001*uP0,60.0)+20.0))-ly;float len=sqrt(dxl*dxl+dyl*dyl)+0.01;float f=4.0*uP1/(dist*0.1+0.5)*st;F+=vec2(dxl/len*f,dyl/len*f);} }\n'+' else if(uMode==7){ if(dist>=0.5){float cellSz=10.0/uP0;float stt=mod(floor(pos.x/cellSz)+floor(pos.y/cellSz)+floor(uTime*0.01*uP1),3.0);float f=(stt<0.5?5.0:(stt<1.5?-3.0:sin(dist*0.2)*4.0))/(dist*0.1+0.5)*st;F+=vec2(nx*f,ny*f);} }\n'+' else if(uMode==8){ if(dist>=1.0){float sg=(mod(float(p),2.0)<0.5)?1.0:-1.0;float f=sg*80.0*uP0/(dist*dist+4.0)*st;F+=vec2(nx*f,ny*f);float cr2=sin(angle*4.0+dist*0.1)*3.0*uP1/(dist*0.1+0.5)*st;F+=vec2(-ny*cr2,nx*cr2);} }\n'+' else if(uMode==9){ if(dist>=0.5){float w=sin(dist*0.15-uTime*0.008*uP0)*st;float f=w*10.0/(dist*0.08+0.4);F+=vec2(nx*f,ny*f);F+=vec2(-ny*2.0*uP1/(dist*0.1+0.5)*st,nx*2.0*uP1/(dist*0.1+0.5)*st);} }\n'+' else if(uMode==10){ if(dist>=0.5){float br=sin(uTime*0.002*uP0)*0.5+0.5;float f=br*10.0*uP1/(dist*0.1+0.5)*st;F+=vec2(nx*f,ny*f);} }\n'+' else if(uMode==11){ if(dist>=0.5){float f=14.0*st/(dist*0.15+0.5);F+=vec2(nx*f,ny*f);float sf=8.0*st/(dist*0.2+0.6)*uSpin;F+=vec2(-ny*sf,nx*sf);} }\n'+'}\n'+'  if(uShock>0.001){vec2 fc=pos-uRes*0.5;float dc=length(fc)+1.0;F+=fc/dc*uShock*14.0;}\n'+'  vel=(vel+F*uReactiveMul*uDt)*0.92; float sp=length(vel); if(sp>25.0) vel=vel/sp*25.0; pos+=vel*uDt;\n'+'} else { if(uOrganic>1.5){vel*=0.85;pos+=vel*uDt;}else if(uOrganic>0.5){float h=fract(sin(float(_id)*12.9898)*43758.5453);vec2 dH=home-pos;float d=length(dH);float rate=0.6+0.8*h;vec2 cc=pos-uRes*0.5;float rc=length(cc)/(0.5*min(uRes.x,uRes.y));float wave=clamp((uReturnT-rc*0.8)*1.5,0.0,1.0);float side=(h-0.5)*2.0;float curl=min(1.0,d/80.0)*side*0.6;vec2 Fr=dH*0.04*rate*wave+vec2(-dH.y,dH.x)*0.04*curl*wave;vel=(vel+Fr*uDt)*0.74;pos+=vel*uDt;if(d<0.3&&length(vel)<0.05){pos=home;vel=vec2(0.0);}}else{vec2 dH=home-pos; float distH=length(dH); if(distH<0.15){pos=home;vel=vec2(0.0);} else { float lf=0.04*uDt; pos+=dH*lf; vel=dH*lf; }} }\n'+'o=vec4(pos,vel);}';
     gpuSimProg=mkProgram(mkShader(gl.VERTEX_SHADER,quadVS),mkShader(gl.FRAGMENT_SHADER,simFS));
-    var rVS='#version 300 es\nuniform sampler2D uState,uHue;uniform vec2 uTex,u_res,u_offset;uniform float u_rotation,u_scale,u_pointScale;out float v_hue;\n'
+    var rVS='#version 300 es\nprecision highp float;\nprecision highp int;\nuniform highp sampler2D uState,uHue;uniform vec2 uTex,u_res,u_offset;uniform float u_rotation,u_scale,u_pointScale,u_pixelCenter;out float v_hue;\n'
       +'void main(){int id=gl_VertexID;int tw=int(uTex.x);ivec2 tc=ivec2(id%tw,id/tw);vec2 pos=texelFetch(uState,tc,0).xy;v_hue=texelFetch(uHue,tc,0).x;\n'
       +'pos+=u_offset;vec2 ctr=u_res*0.5;pos=ctr+(pos-ctr)*u_scale;float c=cos(u_rotation),s=sin(u_rotation);pos=ctr+vec2(c*(pos.x-ctr.x)-s*(pos.y-ctr.y),s*(pos.x-ctr.x)+c*(pos.y-ctr.y));\n'
-      +'vec2 clip=(pos/u_res)*2.0-1.0;clip.y=-clip.y;gl_Position=vec4(clip,0.0,1.0);gl_PointSize=2.5*u_pointScale;}';
+      +'pos+=vec2(u_pixelCenter);vec2 clip=(pos/u_res)*2.0-1.0;clip.y=-clip.y;gl_Position=vec4(clip,0.0,1.0);gl_PointSize=2.5*u_pointScale;}';
     var rFS='#version 300 es\nprecision highp float;in float v_hue;uniform float u_stopH[9],u_stopS[9],u_stopV[9];uniform float u_alpha;out vec4 frag;\n'
       +'vec3 hsv2rgb(float h,float s,float v){h=mod(h,360.0);float c=v*s;float x=c*(1.0-abs(mod(h/60.0,2.0)-1.0));float m=v-c;vec3 r;if(h<60.0)r=vec3(c,x,0);else if(h<120.0)r=vec3(x,c,0);else if(h<180.0)r=vec3(0,c,x);else if(h<240.0)r=vec3(0,x,c);else if(h<300.0)r=vec3(x,0,c);else r=vec3(c,0,x);return r+m;}\n'
       +'vec3 pal(float t){float idx=t*8.0;int lo=int(floor(idx));int hi=lo+1;if(hi>8)hi=8;if(lo<0)lo=0;float f=idx-float(lo);float h1,s1,v1,h2,s2,v2;for(int i=0;i<9;i++){if(i==lo){h1=u_stopH[i];s1=u_stopS[i];v1=u_stopV[i];}if(i==hi){h2=u_stopH[i];s2=u_stopS[i];v2=u_stopV[i];}}float d=h2-h1;if(d>180.0)h1+=360.0;else if(d<-180.0)h2+=360.0;return hsv2rgb(mix(h1,h2,f),mix(s1,s2,f),mix(v1,v2,f));}\n'
       +'void main(){vec2 pc=gl_PointCoord*2.0-1.0;float d=dot(pc,pc);float a=exp(-d*2.5)*1.60*u_alpha;if(a<0.01)discard;vec3 col=pal(v_hue);frag=vec4(col*a,a);}';
     gpuRenderProg=mkProgram(mkShader(gl.VERTEX_SHADER,rVS),mkShader(gl.FRAGMENT_SHADER,rFS));
+    if(!gpuSimProg||!gpuRenderProg)return false;
     gpuVAO=gl.createVertexArray();
     gpuQuad=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,gpuQuad);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
     return !!(gpuSimProg&&gpuRenderProg);
 }
+function gpuFallback(reason){
+    // Avoid repeatedly allocating broken targets every animation frame.
+    console.warn('Soundfield GPU fallback:',reason);gpuSupported=false;gpuStateN=-1;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    if(gpuFboA)gl.deleteFramebuffer(gpuFboA);if(gpuFboB)gl.deleteFramebuffer(gpuFboB);
+    if(gpuTexA)gl.deleteTexture(gpuTexA);if(gpuTexB)gl.deleteTexture(gpuTexB);if(gpuHome)gl.deleteTexture(gpuHome);if(gpuHueTex)gl.deleteTexture(gpuHueTex);
+    gpuFboA=gpuFboB=gpuTexA=gpuTexB=gpuHome=gpuHueTex=null;
+    if(TOTAL>150000)setTimeout(function(){if(gpuSupported||TOTAL<=150000)return;cancelAnimationFrame(animFrame);init();_trailClear=true;lastTime=performance.now();animFrame=requestAnimationFrame(loop);const label=document.getElementById('partCountV');if(label)label.textContent='Частиц: '+Math.round(TOTAL/1000)+'k';},0);
+    return false;
+}
 function gpuInitState(){
-    if(!gpuBuildProgs())return false;
+    if(!gpuBuildProgs())return gpuFallback('shader compilation');
+
     gpuTW=Math.ceil(Math.sqrt(TOTAL));gpuTH=Math.ceil(TOTAL/gpuTW);var NPAD=gpuTW*gpuTH;
+    if(gpuTW>gl.getParameter(gl.MAX_TEXTURE_SIZE)||gpuTH>gl.getParameter(gl.MAX_TEXTURE_SIZE))return gpuFallback('texture size');
     var st=new Float32Array(NPAD*4),hm=new Float32Array(NPAD*4),hu=new Float32Array(NPAD);
     for(var i=0;i<NPAD;i++){if(i<TOTAL){st[i*4]=posX[i];st[i*4+1]=posY[i];hm[i*4]=homeX[i];hm[i*4+1]=homeY[i];hu[i]=hue[i];}else{st[i*4]=-99999;st[i*4+1]=-99999;hm[i*4]=-99999;hm[i*4+1]=-99999;}}
     function mk(data,internal,fmt){var t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,internal,gpuTW,gpuTH,0,fmt,gl.FLOAT,data);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t;}
     if(gpuFboA)gl.deleteFramebuffer(gpuFboA);if(gpuFboB)gl.deleteFramebuffer(gpuFboB);
     if(gpuTexA)gl.deleteTexture(gpuTexA);if(gpuTexB)gl.deleteTexture(gpuTexB);if(gpuHome)gl.deleteTexture(gpuHome);if(gpuHueTex)gl.deleteTexture(gpuHueTex);
     gpuTexA=mk(st,gl.RGBA32F,gl.RGBA);gpuTexB=mk(null,gl.RGBA32F,gl.RGBA);gpuHome=mk(hm,gl.RGBA32F,gl.RGBA);gpuHueTex=mk(hu,gl.R32F,gl.RED);
-    gpuFboA=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,gpuFboA);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,gpuTexA,0);
-    gpuFboB=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,gpuFboB);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,gpuTexB,0);
+    if(!gpuTexA||!gpuTexB||!gpuHome||!gpuHueTex)return gpuFallback('state texture allocation');
+    gpuFboA=gl.createFramebuffer();if(!gpuFboA)return gpuFallback('framebuffer A allocation');gl.bindFramebuffer(gl.FRAMEBUFFER,gpuFboA);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,gpuTexA,0);
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)return gpuFallback('state framebuffer A');
+    gpuFboB=gl.createFramebuffer();if(!gpuFboB)return gpuFallback('framebuffer B allocation');gl.bindFramebuffer(gl.FRAMEBUFFER,gpuFboB);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,gpuTexB,0);
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)return gpuFallback('state framebuffer B');
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     gpuStateN=TOTAL;return true;
 }
@@ -2481,6 +2509,7 @@ var GPU_SPEC={vortex:[0,'force',1,'spin',0.6],mycelium:[1,'growth',1,'branching'
 function gpuActive(){return useWebGL&&!contextLost&&!!gl&&engineMode==='gpu'&&gpuSupported&&typeof dimension!=='undefined'&&dimension===0&&!!GPU_SPEC[currentMode]&&(gpuStateN===TOTAL||gpuInitState());}
 function gpuSimStep(dt60,points,isActive){
     gl.bindFramebuffer(gl.FRAMEBUFFER,gpuFboB);gl.viewport(0,0,gpuTW,gpuTH);gl.disable(gl.BLEND);
+    if(document.body.classList.contains('sf-mobile-device')){gl.disable(gl.SCISSOR_TEST);gl.colorMask(true,true,true,true);}
     gl.useProgram(gpuSimProg);gl.bindVertexArray(gpuVAO);gl.bindBuffer(gl.ARRAY_BUFFER,gpuQuad);
     var ap=gl.getAttribLocation(gpuSimProg,'a_pos');gl.enableVertexAttribArray(ap);gl.vertexAttribPointer(ap,2,gl.FLOAT,false,0,0);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,gpuTexA);gl.uniform1i(gl.getUniformLocation(gpuSimProg,'uState'),0);
@@ -2503,6 +2532,7 @@ function gpuSimStep(dt60,points,isActive){
     gl.uniform1i(gl.getUniformLocation(gpuSimProg,'uTexW'),gpuTW);
     gl.uniform1i(gl.getUniformLocation(gpuSimProg,'uCols'),COLS);
     gl.uniform1i(gl.getUniformLocation(gpuSimProg,'uRows'),ROWS);
+    gl.uniform1i(gl.getUniformLocation(gpuSimProg,'uTotal'),TOTAL);
     gl.uniform2f(gl.getUniformLocation(gpuSimProg,'uRes'),W,H);
     gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.bindVertexArray(null);
     var t=gpuTexA;gpuTexA=gpuTexB;gpuTexB=t;var f=gpuFboA;gpuFboA=gpuFboB;gpuFboB=f;
@@ -2514,9 +2544,18 @@ function gpuDrawFromTexture(alpha){
     gl.uniform2f(gl.getUniformLocation(gpuRenderProg,'uTex'),gpuTW,gpuTH);gl.uniform2f(gl.getUniformLocation(gpuRenderProg,'u_res'),W,H);
     gl.uniform2f(gl.getUniformLocation(gpuRenderProg,'u_offset'),0,0);gl.uniform1f(gl.getUniformLocation(gpuRenderProg,'u_rotation'),0);
     gl.uniform1f(gl.getUniformLocation(gpuRenderProg,'u_scale'),zoomLevel);gl.uniform1f(gl.getUniformLocation(gpuRenderProg,'u_pointScale'),zoomLevel*mobileScale*gapPointScale);
+    // Tiny sprites returning to an integer grid must be centred on framebuffer pixels.
+    const mobile=document.body.classList.contains('sf-mobile-device');
+    const pointSize=2.5*zoomLevel*mobileScale*gapPointScale;
+    gl.uniform1f(gl.getUniformLocation(gpuRenderProg,'u_pixelCenter'),mobile?0.5*Math.max(0,Math.min(1,2.5-pointSize)):0);
     gl.uniform1fv(gl.getUniformLocation(gpuRenderProg,'u_stopH'),shaderH);gl.uniform1fv(gl.getUniformLocation(gpuRenderProg,'u_stopS'),shaderS);gl.uniform1fv(gl.getUniformLocation(gpuRenderProg,'u_stopV'),shaderV);
     gl.uniform1f(gl.getUniformLocation(gpuRenderProg,'u_alpha'),alpha*brightnessLevel*brightMult*toneExposureMul*reactiveBrightMul);
-    gl.drawArrays(gl.POINTS,0,TOTAL);gl.bindVertexArray(null);
+    // Smaller independent batches reduce very large single-draw workloads on mobile tilers.
+    // gl_VertexID includes the first vertex, so texture indices remain continuous.
+    if(document.body.classList.contains('sf-mobile-device')){
+        const batch=32768;for(let start=0;start<TOTAL;start+=batch)gl.drawArrays(gl.POINTS,start,Math.min(batch,TOTAL-start));
+    }else gl.drawArrays(gl.POINTS,0,TOTAL);
+    gl.bindVertexArray(null);
 }
 
 // ═══ UI движка (десктоп — нижняя панель, мобайл — Настройки; дефолт CPU) ═══
