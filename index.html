@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
     <title>Soundfield</title>
     <link rel="icon" href="./favicon.ico" type="image/x-icon">
     <link rel="manifest" href="./manifest.json">
@@ -17,6 +17,50 @@
     <link rel="prefetch" href="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js" as="script">
 </head>
 <body>
+    <!-- Real phone orientation guard; desktop window resizing is not restricted. -->
+    <div id="sfRotatePrompt" role="status" aria-live="polite">
+        <svg viewBox="0 0 64 64" width="64" height="64" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <rect x="22" y="12" width="24" height="40" rx="6"/><path d="M29 46h10M10 31a23 23 0 0 1 11-20M10 31l-4-7m4 7 7-4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <strong id="sfRotateTitle">Поверните телефон</strong>
+        <span id="sfRotateText">Soundfield работает вертикально</span>
+    </div>
+    <script>
+    (function(){
+        const coarse=matchMedia('(pointer:coarse)');
+        const noHover=matchMedia('(hover:none)');
+        function device(){return (coarse.matches||(navigator.maxTouchPoints>0&&noHover.matches))&&Math.min(screen.width,screen.height)<=1024;}
+        function landscape(){
+            const type=screen.orientation&&screen.orientation.type;
+            if(type&&/^(portrait|landscape)/.test(type))return type.indexOf('landscape')===0;
+            if(typeof window.orientation==='number')return Math.abs(window.orientation)===90;
+            return matchMedia('(orientation:landscape)').matches;
+        }
+        window.__sfSceneViewport=function(){
+            const vv=window.visualViewport;
+            if(device()&&vv&&Math.abs(vv.scale-1)<.01)return {width:Math.round(vv.width),height:Math.round(vv.height)};
+            return {width:window.innerWidth,height:window.innerHeight};
+        };
+        function sync(){
+            const isMobile=device(), blocked=isMobile&&landscape(), size=window.__sfSceneViewport();
+            window.__sfPortraitBlocked=blocked;
+            document.body.classList.toggle('sf-mobile-device',isMobile);
+            document.body.classList.toggle('sf-mobile-landscape',blocked);
+            if(isMobile&&size.height>0)document.documentElement.style.setProperty('--sf-vh',size.height+'px');
+            else document.documentElement.style.removeProperty('--sf-vh');
+            const english=document.documentElement.lang==='en'||(document.readyState==='loading'&&!(localStorageSafe()==='ru')&&(localStorageSafe()==='en'||(navigator.language||'').slice(0,2)!=='ru'));
+            document.getElementById('sfRotateTitle').textContent=english?'Rotate your phone':'Поверните телефон';
+            document.getElementById('sfRotateText').textContent=english?'Soundfield is designed for portrait mode':'Soundfield работает вертикально';
+        }
+        function localStorageSafe(){try{return localStorage.getItem('sf_lang');}catch(e){return null;}}
+        sync();
+        window.addEventListener('resize',sync);
+        window.addEventListener('orientationchange',sync);
+        if(screen.orientation&&screen.orientation.addEventListener)screen.orientation.addEventListener('change',sync);
+        if(window.visualViewport)window.visualViewport.addEventListener('resize',sync);
+        new MutationObserver(sync).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+    })();
+    </script>
     <div class="cursor" id="cursor"></div>
     <div class="genesis-hint" id="genesisHint" style="display:none">Коснись пустоты</div>
     <!-- Сцены — верхняя панель -->

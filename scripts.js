@@ -1124,7 +1124,7 @@ let currentProfile='desktop',mobileScale=1,fadeMult=1,brightMult=1,gapPointScale
 function detectProfile(){const sw=Math.min(screen.width||9999,screen.height||9999);if(sw<=500)return'mobile';if(sw<=1024)return'tablet';return'desktop';}
 function applyProfile(){currentProfile=detectProfile();const p=deviceProfiles[currentProfile];mobileScale=p.pointScale;fadeMult=p.fadeMult;brightMult=p.brightMult;}
 var PIXR=1;
-function resizeCanvas(){const nw=window.innerWidth,nh=window.innerHeight;if(nw<=0||nh<=0)return;if(nw===W&&nh===H)return;W=nw;H=nh;
+function resizeCanvas(){const size=window.__sfSceneViewport?window.__sfSceneViewport():{width:window.innerWidth,height:window.innerHeight};const nw=size.width,nh=size.height;if(nw<=0||nh<=0)return;if(nw===W&&nh===H)return;W=nw;H=nh;
     if(useWebGL){if(glCanvas.width!==W||glCanvas.height!==H){glCanvas.width=W;glCanvas.height=H;}glCanvas.style.width='';glCanvas.style.height='';if(gl)gl.viewport(0,0,W,H);}
     else{if(c2dCanvas.width!==W||c2dCanvas.height!==H){c2dCanvas.width=W;c2dCanvas.height=H;}c2dCanvas.style.width='';c2dCanvas.style.height='';if(ctx2d)ctx2d.setTransform(1,0,0,1,0,0);}}
 function init(){const _savedMode=typeof currentMode!=='undefined'?currentMode:null;const _savedScene=typeof currentScene!=='undefined'?currentScene:null;const _savedDim=typeof dimension!=='undefined'?dimension:null;applyProfile();W=0;H=0;resizeCanvas();const _gpuMode=(typeof engineMode!=='undefined'&&engineMode==='gpu')&&(typeof GPU_SPEC!=='undefined')&&!!GPU_SPEC[currentMode];const _memCap=(currentProfile==='mobile')?400000:(currentProfile==='tablet'?800000:2000000);
@@ -1137,7 +1137,7 @@ function init(){const _savedMode=typeof currentMode!=='undefined'?currentMode:nu
 
 
 let mouseDown=false,mousePos={x:0,y:0},touchPoints=[];
-function isUI(e){var _t=e&&e.target;if(!_t||typeof _t.closest!=='function')return false;return _t.closest('.anchor')||_t.closest('.profile-panel')||_t.closest('.toolbar')||_t.closest('.side-panel')||_t.closest('.custom-palette-panel')||_t.closest('.beat-panel')||_t.closest('.scene-bar')||_t.closest('.bg-music-panel')||_t.closest('.sheet-peek')||_t.closest('#fpsOverlay')||_t.closest('#audioLab')||_t.closest('#mrPanel')||_t.closest('#mrTab')||_t.closest('#hud');}
+function isUI(e){var _t=e&&e.target;if(!_t||typeof _t.closest!=='function')return false;return _t.closest('.anchor')||_t.closest('.profile-panel')||_t.closest('.toolbar')||_t.closest('.side-panel')||_t.closest('.custom-palette-panel')||_t.closest('.beat-panel')||_t.closest('.scene-bar')||_t.closest('.bg-music-panel')||_t.closest('.sheet-peek')||_t.closest('#fpsOverlay')||_t.closest('#audioLab')||_t.closest('#mrPanel')||_t.closest('#mrTab')||_t.closest('#sfRotatePrompt')||_t.closest('#hud');}
 document.addEventListener('mousedown',e=>{if(isUI(e))return;if(e.button===0){mouseDown=true;mousePos={x:e.clientX,y:e.clientY};e.preventDefault();}});
 window.addEventListener('mousemove',e=>{if(isUI(e))return;mousePos={x:e.clientX,y:e.clientY};});
 window.addEventListener('mouseup',e=>{if(e.button===0)mouseDown=false;});
@@ -1676,14 +1676,15 @@ if(hdr){tonemapToScreen();}}
 function render2D(){if(!ctx2d)return;const imgData=ctx2d.createImageData(W,H),data=imgData.data;for(let i=0;i<TOTAL;i++){const px=posX[i]|0,py=posY[i]|0;if(px<0||px>=W||py<0||py>=H)continue;const r=colorCache[i*3],g=colorCache[i*3+1],b=colorCache[i*3+2];for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const sx=px+dx,sy=py+dy;if(sx<0||sx>=W||sy<0||sy>=H)continue;const w=Math.exp(-(dx*dx+dy*dy)*.8)*1.2,off=(sy*W+sx)*4;data[off]=Math.min(255,data[off]+r*w);data[off+1]=Math.min(255,data[off+1]+g*w);data[off+2]=Math.min(255,data[off+2]+b*w);data[off+3]=255;}}ctx2d.putImageData(imgData,0,0);}
 function render(){if(useWebGL&&gl&&!contextLost)renderGL();else render2D();}
 let lastTime=performance.now(),animFrame;
-function loop(ts){const dt=Math.min(.1,(ts-lastTime)/1000);lastTime=ts;if(dimension===3&&threeReady){time+=dt*1000*spinSpeed;if(isMobileScene3D()){try{render3DScene(dt);}catch(err){recoverMobile3D(err);}}else render3DScene(dt);}else{update(dt);render();}if(classicVisOn)drawClassicAnalyzer();if(window._updateHoneycomb)window._updateHoneycomb(ts);if(window._updateFibers)window._updateFibers();animFrame=requestAnimationFrame(loop);}
+function loop(ts){const dt=Math.min(.1,(ts-lastTime)/1000);lastTime=ts;if(window.__sfPortraitBlocked){animFrame=requestAnimationFrame(loop);return;}if(dimension===3&&threeReady){time+=dt*1000*spinSpeed;if(isMobileScene3D()){try{render3DScene(dt);}catch(err){recoverMobile3D(err);}}else render3DScene(dt);}else{update(dt);render();}if(classicVisOn)drawClassicAnalyzer();if(window._updateHoneycomb)window._updateHoneycomb(ts);if(window._updateFibers)window._updateFibers();animFrame=requestAnimationFrame(loop);}
 // ══════════════════════════════════════
 // 10. RESIZE И ПРОФИЛИ УСТРОЙСТВ
 // ══════════════════════════════════════
 
 let _resizeTimer=null,_trailClear=false;
 function _reflow(){
-    const nw=window.innerWidth,nh=window.innerHeight;
+    if(window.__sfPortraitBlocked)return;
+    const size=window.__sfSceneViewport?window.__sfSceneViewport():{width:window.innerWidth,height:window.innerHeight};const nw=size.width,nh=size.height;
     if(nw<=0||nh<=0)return;                       // переходные нулевые размеры при повороте
     if(nw===W&&nh===H)return;                     // ничего не изменилось
     cancelAnimationFrame(animFrame);
@@ -2726,7 +2727,7 @@ window.__playExample=playExampleTrack;
     const bars=document.createElement('span');bars.className='mr-d-wave';bars.setAttribute('aria-hidden','true');bars.innerHTML='<i></i><i></i><i></i><i></i><i></i>';
     mini.append(play,track,bars);document.body.append(mini);
     function syncMini(){
-        if(!mobile.matches||document.hidden)return;
+        if(!mobile.matches||document.hidden||window.__sfPortraitBlocked)return;
         const has=!!(musicAudio&&musicAudio.src),title=has?flowUploadText.textContent:'Музыка';
         if(has&&track.textContent!==title)track.textContent=title;
         else if(!has&&!['Музыка','Music'].includes(track.textContent))track.textContent='Музыка';
