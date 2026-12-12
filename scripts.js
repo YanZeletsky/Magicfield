@@ -1115,7 +1115,25 @@ function mkShader(t,s){if(!gl)return null;const sh=gl.createShader(t);gl.shaderS
 function mkProgram(v,f){if(!v||!f)return null;const p=gl.createProgram();gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))return null;return p;}
 let program,quadProgram,aPosition,aHue,uResolution,uStopH,uStopS,uStopV,uAlpha,uColorMask,uRotation,uScale,uOffset,uPointScale,uSphereMode,aQuadPos,uDim,uSub,quadBuf,posBuffer,hueBuffer,contextLost=false;
 function initGPU(){if(!gl)return false;program=mkProgram(mkShader(gl.VERTEX_SHADER,vertSrc),mkShader(gl.FRAGMENT_SHADER,fragSrc));quadProgram=mkProgram(mkShader(gl.VERTEX_SHADER,quadVertSrc),mkShader(gl.FRAGMENT_SHADER,quadFragSrc));if(!program||!quadProgram)return false;aPosition=gl.getAttribLocation(program,'a_position');aHue=gl.getAttribLocation(program,'a_hue');uResolution=gl.getUniformLocation(program,'u_resolution');uStopH=gl.getUniformLocation(program,'u_stopH');uStopS=gl.getUniformLocation(program,'u_stopS');uStopV=gl.getUniformLocation(program,'u_stopV');uAlpha=gl.getUniformLocation(program,'u_alpha');uColorMask=gl.getUniformLocation(program,'u_colorMask');uRotation=gl.getUniformLocation(program,'u_rotation');uScale=gl.getUniformLocation(program,'u_scale');uOffset=gl.getUniformLocation(program,'u_offset');uPointScale=gl.getUniformLocation(program,'u_pointScale');uSphereMode=gl.getUniformLocation(program,'u_sphereMode');aQuadPos=gl.getAttribLocation(quadProgram,'a_pos');uDim=gl.getUniformLocation(quadProgram,'u_dim');uSub=gl.getUniformLocation(quadProgram,'u_sub');quadBuf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,quadBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);posBuffer=gl.createBuffer();hueBuffer=gl.createBuffer();if(hue){gl.bindBuffer(gl.ARRAY_BUFFER,hueBuffer);gl.bufferData(gl.ARRAY_BUFFER,hue,gl.STATIC_DRAW);}return true;}
-if(gl){glCanvas.addEventListener('webglcontextlost',function(e){e.preventDefault();contextLost=true;cancelAnimationFrame(animFrame);useWebGL=false;glCanvas.classList.add('hidden');c2dCanvas.classList.remove('hidden');ctx2d=c2dCanvas.getContext('2d');c2dCanvas.width=W;c2dCanvas.height=H;contextLost=false;lastTime=performance.now();animFrame=requestAnimationFrame(loop);});glCanvas.addEventListener('webglcontextrestored',function(){if(initGPU()){useWebGL=true;c2dCanvas.classList.add('hidden');glCanvas.classList.remove('hidden');gl.viewport(0,0,W,H);if(hue){gl.bindBuffer(gl.ARRAY_BUFFER,hueBuffer);gl.bufferData(gl.ARRAY_BUFFER,hue,gl.STATIC_DRAW);}contextLost=false;}});}
+if(gl){
+    glCanvas.addEventListener('webglcontextlost',function(e){
+        e.preventDefault();contextLost=true;cancelAnimationFrame(animFrame);useWebGL=false;gpuStateN=-1;
+        mouseDown=false;touchPoints=[];glCanvas.classList.add('hidden');
+        ctx2d=c2dCanvas.getContext('2d');c2dCanvas.width=W;c2dCanvas.height=H;
+        if(currentScene!=='3d'||!threeReady)c2dCanvas.classList.remove('hidden');
+        lastTime=performance.now();animFrame=requestAnimationFrame(loop);
+    });
+    glCanvas.addEventListener('webglcontextrestored',function(){
+        // All GPU resources from the previous context are invalid.
+        gpuSimProg=gpuRenderProg=gpuTexA=gpuTexB=gpuFboA=gpuFboB=gpuHome=gpuHueTex=gpuVAO=gpuQuad=null;gpuStateN=-1;
+        hdrTex=hdrFbo=toneProg=toneQuadBuf=null;hdrW=hdrH=0;
+        if(initGPU()){
+            useWebGL=true;contextLost=false;c2dCanvas.classList.add('hidden');
+            glCanvas.classList.toggle('hidden',currentScene==='3d'&&threeReady);
+            gl.viewport(0,0,W,H);if(hue){gl.bindBuffer(gl.ARRAY_BUFFER,hueBuffer);gl.bufferData(gl.ARRAY_BUFFER,hue,gl.STATIC_DRAW);}
+        }
+    });
+}
 
 let GAP,W,H,COLS,ROWS,TOTAL,homeX,homeY,posX,posY,velX,velY,hue,glPositions,colorCache=null;
 // 🌿 Профили устройств: mobile ≤500, tablet 501-1024, desktop >1024
@@ -1124,7 +1142,23 @@ let currentProfile='desktop',mobileScale=1,fadeMult=1,brightMult=1,gapPointScale
 function detectProfile(){const sw=Math.min(screen.width||9999,screen.height||9999);if(sw<=500)return'mobile';if(sw<=1024)return'tablet';return'desktop';}
 function applyProfile(){currentProfile=detectProfile();const p=deviceProfiles[currentProfile];mobileScale=p.pointScale;fadeMult=p.fadeMult;brightMult=p.brightMult;}
 var PIXR=1;
-function resizeCanvas(){const size=window.__sfSceneViewport?window.__sfSceneViewport():{width:window.innerWidth,height:window.innerHeight};const nw=size.width,nh=size.height;if(nw<=0||nh<=0)return;if(nw===W&&nh===H)return;W=nw;H=nh;
+// One measured CSS coordinate space for the scene, its backing buffer and touch.
+function sceneViewportSize(){
+    if(document.body.classList.contains('sf-mobile-device')){
+        const r=document.body.getBoundingClientRect();
+        if(r.width>0&&r.height>0)return {width:Math.round(r.width),height:Math.round(r.height)};
+    }
+    return {width:window.innerWidth,height:window.innerHeight};
+}
+function sceneInputPoint(x,y){
+    if(!document.body.classList.contains('sf-mobile-device'))return {x,y};
+    const cv=(currentScene==='3d'&&threeReady)?document.getElementById('threeCanvas'):(useWebGL?glCanvas:c2dCanvas);
+    let r=cv&&cv.getBoundingClientRect();
+    if(!r||!r.width||!r.height)r=document.body.getBoundingClientRect();
+    if(!r.width||!r.height||!W||!H)return {x,y};
+    return {x:(x-r.left)*W/r.width,y:(y-r.top)*H/r.height};
+}
+function resizeCanvas(){const size=sceneViewportSize();const nw=size.width,nh=size.height;if(nw<=0||nh<=0)return;if(nw===W&&nh===H)return;W=nw;H=nh;
     if(useWebGL){if(glCanvas.width!==W||glCanvas.height!==H){glCanvas.width=W;glCanvas.height=H;}glCanvas.style.width='';glCanvas.style.height='';if(gl)gl.viewport(0,0,W,H);}
     else{if(c2dCanvas.width!==W||c2dCanvas.height!==H){c2dCanvas.width=W;c2dCanvas.height=H;}c2dCanvas.style.width='';c2dCanvas.style.height='';if(ctx2d)ctx2d.setTransform(1,0,0,1,0,0);}}
 function init(){const _savedMode=typeof currentMode!=='undefined'?currentMode:null;const _savedScene=typeof currentScene!=='undefined'?currentScene:null;const _savedDim=typeof dimension!=='undefined'?dimension:null;applyProfile();W=0;H=0;resizeCanvas();const _gpuMode=(typeof engineMode!=='undefined'&&engineMode==='gpu')&&(typeof GPU_SPEC!=='undefined')&&!!GPU_SPEC[currentMode];const _memCap=(currentProfile==='mobile')?400000:(currentProfile==='tablet'?800000:2000000);
@@ -1138,14 +1172,19 @@ function init(){const _savedMode=typeof currentMode!=='undefined'?currentMode:nu
 
 let mouseDown=false,mousePos={x:0,y:0},touchPoints=[];
 function isUI(e){var _t=e&&e.target;if(!_t||typeof _t.closest!=='function')return false;return _t.closest('.anchor')||_t.closest('.profile-panel')||_t.closest('.toolbar')||_t.closest('.side-panel')||_t.closest('.custom-palette-panel')||_t.closest('.beat-panel')||_t.closest('.scene-bar')||_t.closest('.bg-music-panel')||_t.closest('.sheet-peek')||_t.closest('#fpsOverlay')||_t.closest('#audioLab')||_t.closest('#mrPanel')||_t.closest('#mrTab')||_t.closest('#sfRotatePrompt')||_t.closest('#hud');}
-document.addEventListener('mousedown',e=>{if(isUI(e))return;if(e.button===0){mouseDown=true;mousePos={x:e.clientX,y:e.clientY};e.preventDefault();}});
-window.addEventListener('mousemove',e=>{if(isUI(e))return;mousePos={x:e.clientX,y:e.clientY};});
+document.addEventListener('mousedown',e=>{if(isUI(e))return;if(e.button===0){mouseDown=true;mousePos=sceneInputPoint(e.clientX,e.clientY);e.preventDefault();}});
+window.addEventListener('mousemove',e=>{if(isUI(e))return;mousePos=sceneInputPoint(e.clientX,e.clientY);});
 window.addEventListener('mouseup',e=>{if(e.button===0)mouseDown=false;});
-function updateTouchPoints(e){touchPoints=[];for(let i=0;i<e.touches.length;i++)touchPoints.push({x:e.touches[i].clientX,y:e.touches[i].clientY});}
+function updateTouchPoints(e){touchPoints=[];for(let i=0;i<e.touches.length;i++)touchPoints.push(sceneInputPoint(e.touches[i].clientX,e.touches[i].clientY));}
 document.addEventListener('touchstart',e=>{if(isUI(e))return;e.preventDefault();updateTouchPoints(e);},{passive:false});
 document.addEventListener('touchmove',e=>{if(isUI(e))return;e.preventDefault();updateTouchPoints(e);},{passive:false});
 document.addEventListener('touchend',e=>{if(e.cancelable)e.preventDefault();updateTouchPoints(e);},{passive:false});
-document.addEventListener('touchcancel',()=>{touchPoints=[];});window.addEventListener('blur',()=>{mouseDown=false;touchPoints=[];});document.addEventListener('contextmenu',e=>e.preventDefault());
+document.addEventListener('touchcancel',()=>{mouseDown=false;touchPoints=[];});window.addEventListener('blur',()=>{mouseDown=false;touchPoints=[];});
+// A menu can stop touchend propagation. Release the scene before UI handlers run.
+window.addEventListener('touchend',e=>{if(document.body.classList.contains('sf-mobile-device')&&!e.touches.length){mouseDown=false;touchPoints=[];}},{capture:true,passive:true});
+window.addEventListener('touchcancel',()=>{mouseDown=false;touchPoints=[];},{capture:true,passive:true});
+window.addEventListener('pointercancel',()=>{mouseDown=false;touchPoints=[];},{capture:true,passive:true});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){mouseDown=false;touchPoints=[];}});document.addEventListener('contextmenu',e=>e.preventDefault());
 
 let time=0;const shaderH=new Float32Array(9),shaderS=new Float32Array(9),shaderV=new Float32Array(9);
 // getTotalForce → tools.js
@@ -1684,9 +1723,10 @@ function loop(ts){const dt=Math.min(.1,(ts-lastTime)/1000);lastTime=ts;if(window
 let _resizeTimer=null,_trailClear=false;
 function _reflow(){
     if(window.__sfPortraitBlocked)return;
-    const size=window.__sfSceneViewport?window.__sfSceneViewport():{width:window.innerWidth,height:window.innerHeight};const nw=size.width,nh=size.height;
+    const size=sceneViewportSize();const nw=size.width,nh=size.height;
     if(nw<=0||nh<=0)return;                       // переходные нулевые размеры при повороте
     if(nw===W&&nh===H)return;                     // ничего не изменилось
+    if(document.body.classList.contains('sf-mobile-device')){mouseDown=false;touchPoints=[];}
     cancelAnimationFrame(animFrame);
     init();                                       // сетка/буферы под новый размер
     if(typeof gpuStateN!=='undefined')gpuStateN=-1;   // GPU-симуляция пересоберётся сама
@@ -2438,7 +2478,7 @@ function gpuInitState(){
     gpuStateN=TOTAL;return true;
 }
 var GPU_SPEC={vortex:[0,'force',1,'spin',0.6],mycelium:[1,'growth',1,'branching',1],wave:[2,'frequency',1,'amplitude',1],fibonacci:[3,'spiralTight',1,'force',1],swarm:[4,'cohesion',1,'separation',1],turbulence:[5,'intensity',1,'noiseScale',1],lorenz:[6,'speed',1,'force',1],automaton:[7,'cellSize',1,'speed',1],electrostatic:[8,'charge',1,'crystal',1],pulsar:[9,'pulseSpeed',1,'tangent',1],breathing:[10,'breathSpeed',1,'depth',1]};
-function gpuActive(){return engineMode==='gpu'&&gpuSupported&&typeof dimension!=='undefined'&&dimension===0&&!!GPU_SPEC[currentMode]&&(gpuStateN===TOTAL||gpuInitState());}
+function gpuActive(){return useWebGL&&!contextLost&&!!gl&&engineMode==='gpu'&&gpuSupported&&typeof dimension!=='undefined'&&dimension===0&&!!GPU_SPEC[currentMode]&&(gpuStateN===TOTAL||gpuInitState());}
 function gpuSimStep(dt60,points,isActive){
     gl.bindFramebuffer(gl.FRAMEBUFFER,gpuFboB);gl.viewport(0,0,gpuTW,gpuTH);gl.disable(gl.BLEND);
     gl.useProgram(gpuSimProg);gl.bindVertexArray(gpuVAO);gl.bindBuffer(gl.ARRAY_BUFFER,gpuQuad);
@@ -2731,7 +2771,9 @@ window.__playExample=playExampleTrack;
         const has=!!(musicAudio&&musicAudio.src),title=has?flowUploadText.textContent:'Музыка';
         if(has&&track.textContent!==title)track.textContent=title;
         else if(!has&&!['Музыка','Music'].includes(track.textContent))track.textContent='Музыка';
-        const playing=has&&!musicAudio.paused;
+        const available=has&&!musicAudio.error;
+        const playing=available&&!musicAudio.paused&&!musicAudio.ended&&musicAudio.readyState>=2;
+        mini.classList.toggle('has-track',available);mini.setAttribute('aria-hidden',String(!available));
         const glyph=playing?'Ⅱ':'▶';if(play.textContent!==glyph)play.textContent=glyph;mini.classList.toggle('playing',playing);
     }
     // Prevent scene interactions while operating controls; keep native range and scrolling behaviour.

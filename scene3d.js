@@ -263,7 +263,7 @@ function init3DScene(){
     renderer3D.setClearColor(0x000000,1);
     // 🌿 LEFT mouse → частицы (ПЕРЕД OrbitControls — порядок регистрации решает всё)
     cv.addEventListener('pointerdown',function(e){
-        if(e.pointerType!=='touch'&&e.button===0){mouseDown=true;mousePos.x=e.clientX;mousePos.y=e.clientY;e.stopImmediatePropagation();}
+        if(e.pointerType!=='touch'&&e.button===0){mouseDown=true;mousePos=sceneInputPoint(e.clientX,e.clientY);e.stopImmediatePropagation();}
     });
     cv.addEventListener('pointerup',function(e){
         if(e.pointerType!=='touch'&&e.button===0){mouseDown=false;e.stopImmediatePropagation();}
@@ -272,10 +272,10 @@ function init3DScene(){
     let _touch3dCount=0;
     cv.addEventListener('touchstart',function(e){
         _touch3dCount=e.touches.length;
-        if(_touch3dCount===1){mouseDown=true;mousePos.x=e.touches[0].clientX;mousePos.y=e.touches[0].clientY;e.stopImmediatePropagation();}
+        if(_touch3dCount===1){mouseDown=true;mousePos=sceneInputPoint(e.touches[0].clientX,e.touches[0].clientY);e.stopImmediatePropagation();}
     },{passive:false});
     cv.addEventListener('touchmove',function(e){
-        if(_touch3dCount===1&&e.touches.length===1){mousePos.x=e.touches[0].clientX;mousePos.y=e.touches[0].clientY;e.preventDefault();}
+        if(_touch3dCount===1&&e.touches.length===1){mousePos=sceneInputPoint(e.touches[0].clientX,e.touches[0].clientY);e.preventDefault();}
     },{passive:false});
     cv.addEventListener('touchend',function(e){
         if(e.touches.length===0){mouseDown=false;_touch3dCount=0;}
@@ -315,17 +315,17 @@ function init3DScene(){
     scene3D.add(stars3D);
     // 🌿 pointermove — обновляем позицию мыши для частиц
     cv.addEventListener('pointermove',e=>{
-        if(e.pointerType!=='touch'){mousePos.x=e.clientX;mousePos.y=e.clientY;
+        if(e.pointerType!=='touch'){mousePos=sceneInputPoint(e.clientX,e.clientY);
             if(cursorEl){cursorEl.style.left=e.clientX+'px';cursorEl.style.top=e.clientY+'px';}}
     },true);
     // 🌿 touch — и вращение (OrbitControls через pointer events), и частицы
     cv.addEventListener('touchstart',function(e){
         if(e.touches.length>=2)return;e.preventDefault();e.stopPropagation();
-        if(!zoomMode3D){touchPoints=[];for(var i=0;i<e.touches.length;i++)touchPoints.push({x:e.touches[i].clientX,y:e.touches[i].clientY});}
+        if(!zoomMode3D){touchPoints=[];for(var i=0;i<e.touches.length;i++)touchPoints.push(sceneInputPoint(e.touches[i].clientX,e.touches[i].clientY));}
     },{passive:false,capture:true});
     cv.addEventListener('touchmove',function(e){
         if(e.touches.length>=2)return;e.preventDefault();e.stopPropagation();
-        if(!zoomMode3D){touchPoints=[];for(var i=0;i<e.touches.length;i++)touchPoints.push({x:e.touches[i].clientX,y:e.touches[i].clientY});}
+        if(!zoomMode3D){touchPoints=[];for(var i=0;i<e.touches.length;i++)touchPoints.push(sceneInputPoint(e.touches[i].clientX,e.touches[i].clientY));}
     },{passive:false,capture:true});
     cv.addEventListener('touchend',function(e){e.preventDefault();e.stopPropagation();touchPoints=[];},{passive:false,capture:true});
     threeReady=true;
