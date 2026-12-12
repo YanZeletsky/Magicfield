@@ -196,13 +196,27 @@ let vortexForce3D=0.15,vortexSpin3D=0.3,homeDamping3D=0.04,velDamping3D=0.92,max
 let testMode3D='vortex',mandalaSubMode3D=0,flowerData=null,flowerBaseR=0,mandalaMap=null,mandalaMirror=null,mandalaRays3D=8,mandalaRings3D=4,mandalaRot3D=0.3,mandalaPetals3D=0.5,mandalaSym3D=0,sacredFig3D=0;
 let raycaster3D,mouse3D,interactionPlane3D,intersect3D;
 
+function isMobileScene3D(){return !!(window.matchMedia&&window.matchMedia('(max-width:1024px)').matches);}
+let mobile3DRecovering=false;
+function recoverMobile3D(error){
+    if(mobile3DRecovering||currentScene!=='3d')return;
+    if(error)console.warn('Soundfield mobile 3D unavailable:',error);
+    mobile3DRecovering=true;
+    setTimeout(function(){
+        mobile3DRecovering=false;
+        if(currentScene!=='3d')return;
+        const b=document.querySelector('.scene-btn[data-scene="2d"]');if(b)b.click();
+        showLockToast('3D недоступен — возвращаемся в 2D');
+    },0);
+}
 function loadThreeJS(callback){
-    if(typeof THREE!=='undefined'){callback();return;}
     if(threeLoading)return;
+    if(typeof THREE!=='undefined'&&typeof THREE.OrbitControls==='function'){callback();return;}
     threeLoading=true;
     const el=document.getElementById('threeLoading');if(el)el.style.display='block';
     function onFail(){
         threeLoading=false;if(el)el.style.display='none';
+        if(isMobileScene3D()){recoverMobile3D('3D libraries failed to load');return;}
         showLockToast('3D недоступен — проверьте интернет');
         const btn2d=document.querySelector('.scene-btn[data-scene="2d"]');if(btn2d)btn2d.click();
         document.querySelectorAll('.scene-btn[data-scene="3d"]').forEach(function(b){b.classList.add('locked');});
@@ -242,8 +256,10 @@ function init3DScene(){
     scene3D=new THREE.Scene();
     camera3D=new THREE.PerspectiveCamera(60,W/H,0.1,50);
     camera3D.position.set(7,5,10);camera3D.lookAt(0,0,0);
-    renderer3D=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});
-    renderer3D.setSize(W,H);renderer3D.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+    const mobileRenderer=isMobileScene3D();
+    renderer3D=new THREE.WebGLRenderer({canvas:cv,antialias:!mobileRenderer,alpha:!mobileRenderer});
+    renderer3D.setPixelRatio(Math.min(window.devicePixelRatio||1,mobileRenderer?1:2));renderer3D.setSize(W,H);
+    if(!cv.__mobileLossHandler){cv.__mobileLossHandler=true;cv.addEventListener('webglcontextlost',function(e){if(isMobileScene3D()){e.preventDefault();recoverMobile3D('WebGL context lost');}});}
     renderer3D.setClearColor(0x000000,1);
     // 🌿 LEFT mouse → частицы (ПЕРЕД OrbitControls — порядок регистрации решает всё)
     cv.addEventListener('pointerdown',function(e){
@@ -913,6 +929,24 @@ function render3DScene(dt){
 }
 function switchToTest(){
     const cv=document.getElementById('threeCanvas');
+    if(isMobileScene3D()){
+        // Keep 2D visible until the 3D renderer produces a frame.
+        const ready=function(){
+            if(currentScene!=='3d')return;
+            try{
+                if(!threeReady)init3DScene();
+                if(!renderer3D||renderer3D.getContext().isContextLost())throw new Error('WebGL context unavailable');
+                renderer3D.setSize(W,H);camera3D.aspect=W/H;camera3D.updateProjectionMatrix();update3DColors();
+                renderer3D.render(scene3D,camera3D);
+                document.getElementById('glCanvas').classList.add('hidden');
+                document.getElementById('c2dCanvas').classList.add('hidden');
+                const wc=document.getElementById('wireCanvas');if(wc)wc.style.display='none';
+                cv.style.opacity='';cv.style.transition='';cv.classList.remove('hidden');cv.style.display='block';
+            }catch(err){recoverMobile3D(err);}
+        };
+        if(threeReady)ready();else loadThreeJS(ready);
+        return;
+    }
     document.getElementById('glCanvas').classList.add('hidden');
     document.getElementById('c2dCanvas').classList.add('hidden');
     const wc=document.getElementById('wireCanvas');if(wc)wc.style.display='none';
@@ -921,6 +955,11 @@ function switchToTest(){
     else{loadThreeJS(function(){init3DScene();renderer3D.setSize(W,H);camera3D.aspect=W/H;camera3D.updateProjectionMatrix();update3DColors();});}
 }
 function switchFromTest(){
+    if(isMobileScene3D()){
+        const glC=document.getElementById('glCanvas'),c2d=document.getElementById('c2dCanvas'),thC=document.getElementById('threeCanvas');
+        [glC,c2d,thC].forEach(c=>{c.style.opacity='';c.style.transition='';});
+        glC.classList.toggle('hidden',!useWebGL);c2d.classList.toggle('hidden',useWebGL);
+    }
     document.getElementById('threeCanvas').classList.add('hidden');
     document.getElementById('threeCanvas').style.display='none';
     if(useWebGL)document.getElementById('glCanvas').classList.remove('hidden');

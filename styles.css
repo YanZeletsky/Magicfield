@@ -1390,8 +1390,9 @@ body.mode-listen #modeTag, body.mode-studio #modeTag{ display:block; }
 @media (max-width:1024px){
   body{--mr-glass:rgba(15,21,32,.92);--mr-edge:rgba(139,166,193,.27);--mr-muted:#aab8c9;--mr-active:#243746;--mr-hi:#a4d5e8}
   #mrTab,#mrPanel,#mrMini,#sceneBar,#eyeToggle,#zoomBtn3D,#rotateBtn3D{
-    background:var(--mr-glass);border:1px solid var(--mr-edge);
-    box-shadow:0 6px 24px #0005;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    background:#151c27;border:1px solid var(--mr-edge);
+    /* Keep a single lightweight layer over the live canvas on mobile GPUs. */
+    box-shadow:0 3px 9px #0005;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
     border-radius:12px;color:#e3eaf1;
   }
   #mrTab,body.mr-open #mrTab{display:flex;position:fixed;z-index:27;left:50%!important;right:auto!important;
@@ -1483,4 +1484,12 @@ body.mode-listen #modeTag, body.mode-studio #modeTag{ display:block; }
     #mrPanel .mr-mode{height:65px}
   }
   @media (prefers-reduced-motion:reduce){#mrPanel,#mrMini.playing .mr-d-wave i{animation:none;transition:none}}
+}
+
+/* Mobile GPU-safe scene compositing: no backdrop passes over WebGL. */
+@media (max-width:1024px){
+  html,body,#glCanvas,#c2dCanvas,#threeCanvas{background:#000}
+  #mrTab,#mrPanel,#mrMini,#sceneBar,#eyeToggle,#zoomBtn3D,#rotateBtn3D{
+    backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  }
 }

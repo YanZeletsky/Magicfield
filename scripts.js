@@ -450,6 +450,9 @@ document.querySelectorAll('.scene-btn').forEach(btn=>{
         }else if(currentScene==='visual'){
             dimension=4;mode1D=false;trailMode=false;switchFromTest();
         }
+        // Mobile canvas visibility is handled atomically by switchToTest/switchFromTest.
+        // Avoid overlapping GPU layers and stale crossfade timers on touch devices.
+        if(isMobileScene3D())return;
         // показать/скрыть glCanvas vs threeCanvas — crossfade
         if(currentScene==='3d'){
             const glC=document.getElementById('glCanvas');
@@ -1673,7 +1676,7 @@ if(hdr){tonemapToScreen();}}
 function render2D(){if(!ctx2d)return;const imgData=ctx2d.createImageData(W,H),data=imgData.data;for(let i=0;i<TOTAL;i++){const px=posX[i]|0,py=posY[i]|0;if(px<0||px>=W||py<0||py>=H)continue;const r=colorCache[i*3],g=colorCache[i*3+1],b=colorCache[i*3+2];for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const sx=px+dx,sy=py+dy;if(sx<0||sx>=W||sy<0||sy>=H)continue;const w=Math.exp(-(dx*dx+dy*dy)*.8)*1.2,off=(sy*W+sx)*4;data[off]=Math.min(255,data[off]+r*w);data[off+1]=Math.min(255,data[off+1]+g*w);data[off+2]=Math.min(255,data[off+2]+b*w);data[off+3]=255;}}ctx2d.putImageData(imgData,0,0);}
 function render(){if(useWebGL&&gl&&!contextLost)renderGL();else render2D();}
 let lastTime=performance.now(),animFrame;
-function loop(ts){const dt=Math.min(.1,(ts-lastTime)/1000);lastTime=ts;if(dimension===3&&threeReady){time+=dt*1000*spinSpeed;render3DScene(dt);}else{update(dt);render();}if(classicVisOn)drawClassicAnalyzer();if(window._updateHoneycomb)window._updateHoneycomb(ts);if(window._updateFibers)window._updateFibers();animFrame=requestAnimationFrame(loop);}
+function loop(ts){const dt=Math.min(.1,(ts-lastTime)/1000);lastTime=ts;if(dimension===3&&threeReady){time+=dt*1000*spinSpeed;if(isMobileScene3D()){try{render3DScene(dt);}catch(err){recoverMobile3D(err);}}else render3DScene(dt);}else{update(dt);render();}if(classicVisOn)drawClassicAnalyzer();if(window._updateHoneycomb)window._updateHoneycomb(ts);if(window._updateFibers)window._updateFibers();animFrame=requestAnimationFrame(loop);}
 // ══════════════════════════════════════
 // 10. RESIZE И ПРОФИЛИ УСТРОЙСТВ
 // ══════════════════════════════════════
@@ -1687,7 +1690,7 @@ function _reflow(){
     init();                                       // сетка/буферы под новый размер
     if(typeof gpuStateN!=='undefined')gpuStateN=-1;   // GPU-симуляция пересоберётся сама
     _trailClear=true;                             // сбросить накопленный кадр (без «следов»)
-    if(dimension===3&&threeReady){renderer3D.setSize(W,H);camera3D.aspect=W/H;camera3D.updateProjectionMatrix();}
+    if(dimension===3&&threeReady){if(isMobileScene3D()){try{renderer3D.setSize(W,H);camera3D.aspect=W/H;camera3D.updateProjectionMatrix();}catch(err){recoverMobile3D(err);}}else{renderer3D.setSize(W,H);camera3D.aspect=W/H;camera3D.updateProjectionMatrix();}}
     if(dimension===4&&gl){gl.viewport(0,0,W,H);}
     lastTime=performance.now();animFrame=requestAnimationFrame(loop);
 }
