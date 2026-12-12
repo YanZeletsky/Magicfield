@@ -1,18 +1,18 @@
-const CACHE_NAME = 'soundfield-v187';
+const CACHE_NAME = 'soundfield-v188';
 const FONTS = ['./fonts/manrope-cyrillic-400-normal.woff2','./fonts/manrope-cyrillic-500-normal.woff2','./fonts/manrope-cyrillic-600-normal.woff2','./fonts/manrope-cyrillic-700-normal.woff2','./fonts/manrope-latin-400-normal.woff2','./fonts/manrope-latin-500-normal.woff2','./fonts/manrope-latin-600-normal.woff2','./fonts/manrope-latin-700-normal.woff2','./fonts/space-grotesk-latin-500-normal.woff2','./fonts/space-grotesk-latin-600-normal.woff2','./fonts/space-grotesk-latin-700-normal.woff2'];
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './styles.css',
-  './styles.css?v=187',
+  './styles.css?v=188',
   './palettes.js',
   './audio.js',
   './tools.js',
   './scene3d.js',
   
   './scripts.js',
-  './scripts.js?v=187',
+  './scripts.js?v=188',
   
   './i18n.js',
   './icon-192.png',

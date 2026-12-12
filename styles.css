@@ -1021,13 +1021,8 @@ body.mode-listen #modeTag, body.mode-studio #modeTag{ display:block; }
 .more-group + .more-item{ margin-top:0; }
 .more-sep{ height:1px; background:var(--border); margin:var(--space-2) var(--space-1); }
 
-/* ---- Портрет на мобиле → «Переверните телефон» ---- */
-#rotateOverlay{ display:none; position:fixed; inset:0; z-index:40000; align-items:center; justify-content:center; flex-direction:column; gap:var(--space-3);
-  background:rgba(7,7,12,0.97); color:var(--text); text-align:center; padding:var(--space-5); }
-.rotate-icon{ font-size:44px; color:var(--text-2); animation:rot 2.4s ease-in-out infinite; }
-@keyframes rot{ 0%,100%{ transform:rotate(0) } 50%{ transform:rotate(90deg) } }
-.rotate-text{ font-size:18px; font-weight:600; }
-@media (max-width:768px) and (orientation:portrait){ #rotateOverlay{ display:flex; } }
+/* Legacy orientation overlay must not appear even with a cached HTML document. */
+#rotateOverlay{display:none!important}
 
 /* ---- Ландшафт на мобиле: боковое меню (компактный десктоп-UI), центр свободен ---- */
 @media (max-width:1024px) and (orientation:landscape) and (max-height:600px){
