@@ -2614,139 +2614,136 @@ function playExampleTrack(i){
 }
 window.__playExample=playExampleTrack;
 
-// ═══ Мобилка: кастомный drawer по эскизам (разделы + 3x3 + живые числа) ═══
+// Mobile concept D: responsive navigation; original controls are temporarily rehomed.
 (function(){
-    var tab=document.getElementById('mrTab'),panel=document.getElementById('mrPanel'),bodyEl=document.getElementById('mrBody'),fixed=document.getElementById('mrFixed'),header=document.getElementById('mrHeader');
-    if(!tab||!panel||typeof onTap!=='function')return;
-    var SEC=[['modes','Режимы'],['palette','Палитра'],['settings','Настройки'],['music','Музыка']];
-    var active='modes', modePage=0;
-    var _swipeCb=null,_sx=0,_sy=0;
-    function _swipe(cb){_swipeCb=cb;}
-    bodyEl.addEventListener('touchstart',function(e){if(e.touches&&e.touches.length){_sx=e.touches[0].clientX;_sy=e.touches[0].clientY;}},{capture:true,passive:true});
-    bodyEl.addEventListener('touchend',function(e){
-        if(!_swipeCb||!e.changedTouches||!e.changedTouches.length)return;
-        var dx=e.changedTouches[0].clientX-_sx,dy=e.changedTouches[0].clientY-_sy;
-        if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.5)_swipeCb(dx<0?-1:1);
-    },{capture:true,passive:true});
-    function icon(tool){var b=document.querySelector('.tool-icon[data-tool="'+tool+'"]');return b?b.innerHTML:'';}
-    function mrToggle(e){if(e)e.stopPropagation();document.body.classList.toggle('mr-open');}
-    onTap(tab,mrToggle);
-    ['touchstart','mousedown','pointerdown'].forEach(function(ev){panel.addEventListener(ev,function(e){e.stopPropagation();});tab.addEventListener(ev,function(e){e.stopPropagation();});});
-    // шапка: ряд иконок-разделов
-    function buildHeader(){header.innerHTML='';header.className='mr-secbar';
-        SEC.forEach(function(o,i){
-            
-            var b=document.createElement('div');b.className='mr-secicon'+(active===o[0]?' active':'');b.title=o[1];b.innerHTML='<span class="mr-ic">'+icon(o[0])+'</span>';
-            onTap(b,function(e){e.stopPropagation();active=o[0];if(o[0]==='music'&&typeof switchTool==='function')switchTool('music');draw();});
-            header.appendChild(b);
+    const tab=document.getElementById('mrTab'), panel=document.getElementById('mrPanel'),
+        bodyEl=document.getElementById('mrBody'), header=document.getElementById('mrHeader'), fixed=document.getElementById('mrFixed');
+    if(!tab||!panel)return;
+    const mobile=matchMedia('(max-width:1024px)');
+    const sections=[['modes','Режимы'],['palette','Палитра'],['settings','Настройки'],['music','Музыка']];
+    const home=new Map(), nav=new Map();
+    let active='modes', settingsTab='general', modePage=0, palPage=0, lastScene='', opened=false;
+    const el=(id)=>document.getElementById(id);
+    function button(cls,text,fn){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=text;onTap(b,e=>{e.stopPropagation();if(!b.disabled)fn(e);});return b;}
+    function move(id){const n=el(id);if(!n)return;if(!home.has(n)){const marker=document.createComment('mobile-home:'+id);n.before(marker);home.set(n,marker);}bodyEl.append(n);}
+    function restore(){home.forEach((marker,n)=>{marker.replaceWith(n);});home.clear();}
+    function setOpen(value){opened=value;document.body.classList.toggle('mr-open',value);panel.inert=!value;panel.setAttribute('aria-hidden',String(!value));nav.forEach((b,k)=>{b.classList.toggle('active',value&&k===active);b.setAttribute('aria-pressed',String(value&&k===active));});}
+    function close(){restore();bodyEl.replaceChildren();setOpen(false);}
+    function open(k){if(k==='music'&&!dlcAudio){showLockToast('Доступно в DLC Аудио');return;}if(!mobile.matches)return;
+        if(customPanelOpen)closeCustomPanel();
+        if(opened&&active===k){close();return;}active=k;setOpen(true);draw();}
+    function pager(host,index,total,update){
+        if(total<2)return;const d=document.createElement('div');d.className='mr-d-pager';
+        const prev=button('mr-d-icon','‹',()=>update(index-1)),next=button('mr-d-icon','›',()=>update(index+1));
+        prev.disabled=index===0;next.disabled=index===total-1;prev.setAttribute('aria-label','Previous');next.setAttribute('aria-label','Next');
+        const count=document.createElement('span');count.textContent=(index+1)+' / '+total;d.append(prev,count,next);host.append(d);
+    }
+    function drawModes(){
+        const in3D=currentScene==='3d', list=in3D?modes.filter(m=>manualModes3D.concat(autoModes3D,['mandala']).includes(m.key)):
+            modes.filter(m=>!only3DModes.includes(m.key)&&!['sphere','galaxy','honeycomb','yantra'].includes(m.key));
+        const selected=in3D?testMode3D:currentMode, total=Math.max(1,Math.ceil(list.length/9));
+        if(lastScene!==currentScene){lastScene=currentScene;modePage=Math.max(0,Math.floor(list.findIndex(m=>m.key===selected)/9));}
+        modePage=Math.min(modePage,total-1);
+        const grid=document.createElement('div');grid.className='mr-modes';
+        list.slice(modePage*9,modePage*9+9).forEach(m=>{
+            const b=button('mr-mode'+(m.key===selected?' active':'')+(!isModeAvail(m.key)?' locked':''),'',()=>{
+                if(!isModeAvail(m.key)){showLockToast('Доступно в Pro');return;}
+                if(in3D){
+                    testMode3D=m.key;buildModeList3D();
+                    ['mandalaSubSection3D','testMandalaSettings'].forEach(id=>{const n=el(id);if(n)n.style.display=m.key==='mandala'?'':'none';});
+                    buildModeSettings3D();enhanceSliders();
+                    if(threeReady){if(m.key==='mandala')rebuildMandalaHome(mandalaSubMode3D);else rebuild3DParticles();}
+                }else{
+                    currentMode=m.key;if(m.key==='deform')dimension=1;else if(dimension===1)dimension=0;
+                    const shape=el('shapeSection3D');if(shape)shape.style.display=dimension===1?'':'none';
+                    buildModeList();buildCurrentModeSettings();enhanceSliders();
+                }haptic();draw();
+            });
+            const ic=document.createElement('span');ic.className='mr-ic';ic.innerHTML=modeIcons[m.key]||'';
+            const name=document.createElement('span');name.className='mr-mlbl';name.textContent=m.name;
+            b.append(ic,name);b.setAttribute('aria-pressed',String(m.key===selected));grid.append(b);
         });
+        bodyEl.append(grid);pager(bodyEl,modePage,total,n=>{modePage=n;draw();});
     }
-    // ——— строки ———
-    function seg(defs,cur,cb){var row=document.createElement('div');row.className='mr-seg3';
-        defs.forEach(function(d){var b=document.createElement('div');b.className='mr-pill'+(String(cur)===String(d[0])?' active':'');b.textContent=d[1];
-            onTap(b,function(e){e.stopPropagation();cb(d[0]);draw();});row.appendChild(b);});return row;}
-    function subhead(t){var d=document.createElement('div');d.className='mr-sub';d.textContent=t;return d;}
-
-    function odometer(el,text){
-        // рендер строки как роллер-цифр (слайд по вертикали)
-        var prev=el._odo||'';el._odo=text;
-        if(prev.length!==text.length){el.innerHTML='';for(var c=0;c<text.length;c++){addCol(el,text[c]);}return;}
-        for(var i2=0;i2<text.length;i2++){var col=el.children[i2];if(!col){addCol(el,text[i2]);continue;}
-            if(/[0-9]/.test(text[i2])){col.querySelector('.od-strip').style.transform='translateY('+(-text[i2]*10)+'%)';}
-            else if(col.dataset.ch!==text[i2]){col.outerHTML='';el.innerHTML='';for(var c3=0;c3<text.length;c3++)addCol(el,text[c3]);return;}
-        }
-    }
-    function addCol(el,ch){var col=document.createElement('span');col.className='od-col';col.dataset.ch=ch;
-        if(/[0-9]/.test(ch)){var strip=document.createElement('span');strip.className='od-strip';strip.textContent='0123456789'.split('').join('\n');strip.style.transform='translateY('+(-ch*10)+'%)';col.appendChild(strip);}
-        else{col.textContent=ch;col.classList.add('od-static');}
-        el.appendChild(col);}
-    function liveSlider(label,realId,fmt){var real=document.getElementById(realId);if(!real)return document.createTextNode('');
-        var wrap=document.createElement('div');wrap.className='mr-slrow';
-        var top=document.createElement('div');top.className='mr-sltop';
-        var l=document.createElement('span');l.className='mr-sllbl';l.textContent=label;
-        var v=document.createElement('span');v.className='mr-slval live-num od';odometer(v,fmt(+real.value));
-        top.appendChild(l);top.appendChild(v);
-        var i=document.createElement('input');i.type='range';i.className='mr-slider';i.min=real.min;i.max=real.max;i.step=real.step||1;i.value=real.value;
-        i.addEventListener('input',function(e){e.stopPropagation();real.value=this.value;real.dispatchEvent(new Event('input'));odometer(v,fmt(+this.value));});
-        i.addEventListener('change',function(e){e.stopPropagation();real.dispatchEvent(new Event('change'));});
-        i.addEventListener('touchstart',function(e){e.stopPropagation();});i.addEventListener('touchend',function(e){e.stopPropagation();});
-        wrap.appendChild(top);wrap.appendChild(i);return wrap;}
-    // ——— разделы ———
-    function drawModes(host){
-        var vis=modes.filter(function(m){return !(currentScene!=='3d'&&(only3DModes.includes(m.key)||m.key==='sphere'||m.key==='galaxy'||m.key==='honeycomb'||m.key==='yantra'));});
-        var PER=9,pages=Math.max(1,Math.ceil(vis.length/PER));if(modePage>pages-1)modePage=pages-1;if(modePage<0)modePage=0;
-        var grid=document.createElement('div');grid.className='mr-modes';
-        vis.slice(modePage*PER,modePage*PER+PER).forEach(function(m){
-            var it=document.createElement('div');it.className='mr-mode'+(m.key===currentMode?' active':'');
-            it.innerHTML='<span class="mr-ic">'+(modeIcons[m.key]||'')+'</span><span class="mr-mlbl">'+m.name+'</span>';
-            onTap(it,function(e){e.stopPropagation();currentMode=m.key;if(m.key==='deform'){dimension=1;}else if(dimension===1){dimension=0;}if(typeof buildModeList==='function')buildModeList();draw();});
-            grid.appendChild(it);
+    function drawPalette(){
+        const keys=Object.keys(palettes), total=Math.max(1,Math.ceil(keys.length/9));palPage=Math.min(palPage,total-1);
+        const grid=document.createElement('div');grid.className='mr-pals';
+        keys.slice(palPage*9,palPage*9+9).forEach(k=>{
+            const p=palettes[k],b=button('mr-d-swatch'+(currentPalette===k?' active':''),'',()=>{
+                closeCustomPanel();currentStops=transitionProgress>=1?JSON.parse(JSON.stringify(currentStops)):lerpStops(currentStops,targetStops,transitionProgress);
+                targetStops=JSON.parse(JSON.stringify(p.stops));transitionProgress=0;currentPalette=k;buildPaletteList();draw();
+            });
+            const sw=document.createElement('span');sw.className='mr-d-gradient';sw.style.background=p.swatch||'#444';
+            const n=document.createElement('span');n.className='mr-d-palname';n.textContent=p.name;
+            b.append(sw,n);b.title=p.name;b.setAttribute('aria-pressed',String(currentPalette===k));grid.append(b);
         });
-        host.appendChild(grid);
-        var pg=document.createElement('div');pg.className='mr-pages num';pg.textContent=(modePage+1)+' / '+pages;host.appendChild(pg);
-        // свайп (на сетке, чтобы слушатель умирал с ней)
-        _swipe(function(dir){if(dir<0&&modePage<pages-1)modePage++;else if(dir>0&&modePage>0)modePage--;else return;draw();});
+        bodyEl.append(grid);pager(bodyEl,palPage,total,n=>{palPage=n;draw();});
+        const actions=document.createElement('div');actions.className='mr-d-tabs';
+        actions.append(button('mr-d-chip','Удиви меня',()=>{randomPalette();draw();}),
+            button('mr-d-chip','Своя палитра',()=>{close();applyCustomPalette();if(!customPanelOpen)toggleCustomPanel();}));
+        bodyEl.append(actions);
     }
-    var palPage=0;
-    function drawPalette(host){
-        var keys=Object.keys(palettes),PER=9,pages=Math.max(1,Math.ceil(keys.length/PER));if(palPage>pages-1)palPage=pages-1;if(palPage<0)palPage=0;
-        var g=document.createElement('div');g.className='mr-pals';
-        keys.slice(palPage*PER,palPage*PER+PER).forEach(function(k){var sw=document.createElement('div');sw.className='mr-pal'+(currentPalette===k?' active':'');
-            sw.style.background=palettes[k].swatch||'#444';
-            onTap(sw,function(e){e.stopPropagation();
-                if(typeof closeCustomPanel==='function')closeCustomPanel();
-                if(transitionProgress>=1)currentStops=JSON.parse(JSON.stringify(currentStops));else currentStops=lerpStops(currentStops,targetStops,transitionProgress);
-                targetStops=JSON.parse(JSON.stringify(palettes[k].stops));transitionProgress=0;currentPalette=k;
-                if(typeof buildPaletteList==='function')buildPaletteList();draw();});g.appendChild(sw);});
-        host.appendChild(g);
-        var pg=document.createElement('div');pg.className='mr-pages num';pg.textContent=(palPage+1)+' / '+pages;host.appendChild(pg);
-        _swipe(function(dir){if(dir<0&&palPage<pages-1)palPage++;else if(dir>0&&palPage>0)palPage--;else return;draw();});
+    function drawSettings(){
+        const tabs=document.createElement('div');tabs.className='mr-d-tabs';
+        [['general','Общие'],['scene',currentScene==='3d'?'3D':'2D']].forEach(([k,name])=>{
+            const b=button('mr-d-chip'+(settingsTab===k?' active':''),name,()=>{settingsTab=k;draw();});b.setAttribute('aria-pressed',String(settingsTab===k));tabs.append(b);
+        });fixed.append(tabs);
+        if(settingsTab==='general'){move('settingsGlobal');}
+        else if(currentScene==='3d'){buildModeSettings3D();move('shapeSectionTest');}
+        else{buildCurrentModeSettings();move('shapeSection2D');move('shapeSection3D');move('settingsCommon');}
+        enhanceSliders(bodyEl);
     }
-    function drawSettings(host){
-        host.appendChild(subhead('Частицы'));
-        host.appendChild(liveSlider('Количество','partSlider',function(v){return Math.round(v/1000)+' тыс.';}));
-        host.appendChild(subhead('Движение'));
-        host.appendChild(liveSlider('Скорость','speedSlider',function(v){return v+'%';}));
-        host.appendChild(liveSlider('Масштаб','zoomSlider',function(v){return v+'%';}));
-        var rot=document.createElement('div');rot.className='mr-seg3';
-        [['dirCW','↻'],['dirCCW','↺']].forEach(function(d){var cur=document.getElementById(d[0]);var b=document.createElement('div');b.className='mr-pill'+(cur&&cur.classList.contains('active')?' active':'');b.textContent=d[1];
-            onTap(b,function(e){e.stopPropagation();var el=document.getElementById(d[0]);if(el)el.click();draw();});rot.appendChild(b);});
-        var rl=subhead('Вращение');host.appendChild(rl);host.appendChild(rot);
-        host.appendChild(subhead('Возврат частиц'));
-        host.appendChild(seg([['0','Обычный'],['1','Органичный'],['2','Заморозка']],(typeof returnMode!=='undefined'?returnMode:0),function(v){returnMode=+v;var el=document.querySelector('#returnBtns .sub-btn[data-v="'+v+'"]');if(el)el.click();}));
-        host.appendChild(subhead('Тон'));
-        host.appendChild(seg([['add','Аддитив'],['exp','Экспоз.'],['hdr','HDR'],['bloom','Bloom'],['neon','Неон'],['chrome','Хром']],(typeof toneMode!=='undefined'?toneMode:'add'),function(v){if(window.__setTone)window.__setTone(v,true);}));
-        // параметры текущего режима (реальные контролы)
-        if(typeof buildCurrentModeSettings==='function')buildCurrentModeSettings();
-        if(typeof buildModeSettings3D==='function'&&currentScene==='3d')buildModeSettings3D();
-        var _m=modes.find(function(x){return x.key===currentMode;});
-        host.appendChild(subhead((_m?_m.name:'Режим')+' — параметры'));
-        var _ms=document.getElementById('modeSettings');
-        if(_ms){host.appendChild(_ms);if(typeof enhanceSliders==='function')enhanceSliders(host);}
+    function drawMusic(){
+        const mc=el('musicParamsContainer');if(mc&&!mc.children.length)buildMusicParams();
+        move('spMusic');enhanceSliders(bodyEl);
     }
-    function drawMusic(host){
-        fixed.innerHTML='';
-        // строим музыкальную панель как на ПК и встраиваем целиком
-        if(typeof switchTool==='function')switchTool('music');
-        var mc=document.getElementById('musicParamsContainer');
-        if(mc&&!mc.children.length&&typeof buildMusicParams==='function')buildMusicParams();
-        var sp=document.getElementById('spMusic');
-        if(sp){sp.classList.add('active');host.appendChild(sp);if(typeof enhanceSliders==='function')enhanceSliders(host);}
-    }
-
     function draw(){
-        buildHeader();
-        var _ms=document.getElementById('modeSettings');var _sp=document.getElementById('spSettings');
-        if(_ms&&_sp&&bodyEl.contains(_ms))_sp.appendChild(_ms);
-        var _mus=document.getElementById('spMusic'),_side=document.getElementById('sidePanel');if(_mus&&_side&&bodyEl.contains(_mus))_side.appendChild(_mus);
-        _swipeCb=null;fixed.innerHTML='';bodyEl.innerHTML='';bodyEl.className='';
-        if(active==='modes')drawModes(bodyEl);
-        else if(active==='palette')drawPalette(bodyEl);
-        else if(active==='settings')drawSettings(bodyEl);
-        else if(active==='music')drawMusic(bodyEl);
+        if(!mobile.matches||!opened)return;
+        const scroll=bodyEl.scrollTop;restore();bodyEl.replaceChildren();fixed.replaceChildren();
+        const section=sections.find(x=>x[0]===active);
+        header.querySelector('.mr-d-title').textContent=section[1];
+        if(active==='modes')drawModes();else if(active==='palette')drawPalette();else if(active==='settings')drawSettings();else drawMusic();
+        bodyEl.scrollTop=scroll;
     }
-    window.__mrRedraw=draw;
-    draw();
+    tab.replaceChildren();tab.setAttribute('role','navigation');
+    sections.forEach(([k,name])=>{
+        const b=button('mr-d-nav','',()=>open(k));const src=document.querySelector('.tool-icon[data-tool="'+k+'"]');
+        const ic=document.createElement('span');ic.className='mr-d-nav-icon';ic.innerHTML=src?src.innerHTML:'';
+        const txt=document.createElement('span');txt.className='mr-d-nav-label';txt.textContent=name;
+        b.append(ic,txt);b.setAttribute('aria-controls','mrPanel');tab.append(b);nav.set(k,b);
+    });
+    header.replaceChildren();header.className='mr-secbar';
+    const title=document.createElement('span');title.className='mr-d-title';
+    const dismiss=button('mr-d-icon','×',close);dismiss.setAttribute('aria-label','Close');
+    header.append(title,dismiss);panel.setAttribute('role','region');panel.classList.add('mr-section');
+    const mini=document.createElement('div');mini.id='mrMini';mini.className='anchor';
+    const play=button('mr-d-play','▶',()=>{if(musicAudio&&musicAudio.src){musicPlayBtn.click();syncMini();}else open('music');});
+    play.setAttribute('aria-label','Play / pause');
+    const track=button('mr-d-track','Музыка',()=>open('music'));
+    const bars=document.createElement('span');bars.className='mr-d-wave';bars.setAttribute('aria-hidden','true');bars.innerHTML='<i></i><i></i><i></i><i></i><i></i>';
+    mini.append(play,track,bars);document.body.append(mini);
+    function syncMini(){
+        if(!mobile.matches||document.hidden)return;
+        const has=!!(musicAudio&&musicAudio.src),title=has?flowUploadText.textContent:'Музыка';
+        if(has&&track.textContent!==title)track.textContent=title;
+        else if(!has&&!['Музыка','Music'].includes(track.textContent))track.textContent='Музыка';
+        const playing=has&&!musicAudio.paused;
+        const glyph=playing?'Ⅱ':'▶';if(play.textContent!==glyph)play.textContent=glyph;mini.classList.toggle('playing',playing);
+    }
+    // Prevent scene interactions while operating controls; keep native range and scrolling behaviour.
+    [tab,panel,mini].forEach(n=>['touchstart','touchmove','touchend','mousedown','pointerdown','click'].forEach(ev=>n.addEventListener(ev,e=>e.stopPropagation(),{passive:true})));
+    let touch=null;
+    bodyEl.addEventListener('touchstart',e=>{touch=e.touches.length===1?[e.touches[0].clientX,e.touches[0].clientY]:null;},{passive:true});
+    bodyEl.addEventListener('touchend',e=>{if(!touch||!e.changedTouches.length)return;
+        const dx=e.changedTouches[0].clientX-touch[0],dy=e.changedTouches[0].clientY-touch[1];touch=null;
+        if(Math.abs(dx)<45||Math.abs(dx)<Math.abs(dy)*1.5)return;
+        const p=bodyEl.querySelector('.mr-d-pager');if(p){const b=dx<0?p.lastElementChild:p.firstElementChild;if(!b.disabled)b.click();}
+    },{passive:true});
+    ['click','touchend'].forEach(ev=>el('sceneBar').addEventListener(ev,()=>setTimeout(()=>{lastScene='';draw();},0),true));
+    el('eyeToggle').addEventListener('click',()=>{if(mobile.matches&&opened)close();});
+    el('eyeToggle').addEventListener('touchend',()=>{if(mobile.matches&&opened)close();});
+    mobile.addEventListener('change',()=>{close();syncMini();});
+    window.__mrRedraw=draw;setOpen(false);syncMini();setInterval(syncMini,400);
 })();
 
 // ═══ 3D сакральная геометрия (частицы по рёбрам фигур) ═══
